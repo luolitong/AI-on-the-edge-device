@@ -77,6 +77,17 @@ struct NumberPost {
 
     bool isExtendedResolution;  // extendResolution; Adds the decimal place of the least significant analog ROI to the value
 
+    // Auto resync: recover from a stuck PreValue when consecutive rejected readings
+    // ("Rate too high") are mutually consistent, i.e. the meter has really moved on.
+    bool AutoResyncEnabled;     // autoResyncEnabled; enable the auto resync recovery
+    int AutoResyncCount;        // autoResyncCount; consecutive consistent rejected readings needed
+    double AutoResyncTolerance; // autoResyncTolerance; max allowed spread of the candidate readings
+    double AutoResyncMaxAhead;  // autoResyncMaxAhead; max allowed distance of the candidate above PreValue
+    int autoResyncStreak;       // runtime state: current number of consistent rejected readings
+    double autoResyncMin;       // runtime state: lowest candidate of the current streak
+    double autoResyncMax;       // runtime state: highest candidate of the current streak
+    double autoResyncLast;      // runtime state: last rejected candidate
+
     general *digit_roi;         // digitRoi; set of digit ROIs for the sequence
     general *analog_roi;        // analogRoi; set of analog ROIs for the sequence
 

@@ -47,6 +47,10 @@ protected:
     void handleContinuousLastDigit(string _decsep, string _value);
     void handleChangeRateThreshold(string _decsep, string _value);
     void handlecheckDigitIncreaseConsistency(std::string _decsep, std::string _value);
+    void handleAutoResyncEnabled(std::string _decsep, std::string _value);
+    void handleAutoResyncCount(std::string _decsep, std::string _value);
+    void handleAutoResyncTolerance(std::string _decsep, std::string _value);
+    void handleAutoResyncMaxAhead(std::string _decsep, std::string _value);
 
     void WriteDataLog(int _index);
 

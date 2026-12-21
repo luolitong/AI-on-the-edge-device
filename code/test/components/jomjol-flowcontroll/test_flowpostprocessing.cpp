@@ -1,4 +1,5 @@
 #include "test_flow_postrocess_helper.h"
+#include <cstring>
 
 
 
@@ -601,3 +602,111 @@ void test_doFlowPP4() {
 }
 
 
+
+/**
+ * @brief Auto resync: recover from a stale PreValue ("Rate too high" deadlock)
+ *
+ * Scenario (2026-12-21): PreValue is stuck at 4065.946, the meter really moved on and
+ * every new reading (~4068.x) is rejected as "Rate too high". If several consecutive
+ * rejected readings agree with each other, the stable higher reading is adopted.
+ */
+void test_doFlowPP_AutoResync() {
+        auto setDigits = [](UnderTestPost* p, std::vector<int> d) {
+            general* gen_digit = p->flowDigit->GetGENERAL("default", true);
+            for (size_t i = 0; i < d.size(); i++) {
+                gen_digit->ROI[i]->result_klasse = d[i];
+                gen_digit->ROI[i]->result_float = (float) d[i];
+            }
+        };
+        auto setup = [](double preValue) {
+            UnderTestPost* p = init_do_flow({}, {4, 0, 6, 5, 9, 4, 6}, Digit, false, false, -3);
+            setAllowNegatives(p, false);
+            setPreValue(p, preValue);
+            p->PreValueUse = true;
+            NumberPost* number = (*p->GetNumbers())[0];
+            number->PreValueOkay = true;
+            number->useMaxRateValue = true;
+            number->MaxRateValue = 1.0;
+            number->MaxRateType = AbsoluteChange;
+            return p;
+        };
+
+        // --- consistent rejected readings are adopted after AutoResyncCount rounds ---
+        UnderTestPost* post = setup(4065.946);
+        std::string result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        TEST_ASSERT_EQUAL_STRING("Rate too high - Read: 4068.006 - Pre: 4065.946 - Rate: 2.060", post->getReadoutError().c_str());
+
+        setDigits(post, {4, 0, 6, 8, 1, 0, 6});
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        TEST_ASSERT_NOT_NULL(strstr(post->getReadoutError().c_str(), "Rate too high"));
+
+        setDigits(post, {4, 0, 6, 8, 1, 4, 6});
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("no error", post->getReadoutError().c_str());
+        TEST_ASSERT_EQUAL_STRING("4068.146", result.c_str());
+        TEST_ASSERT_EQUAL_STRING("4068.146", post->GetPreValue("").c_str());
+
+        // next normal reading within MaxRateValue is accepted as usual
+        setDigits(post, {4, 0, 6, 8, 1, 6, 0});
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("no error", post->getReadoutError().c_str());
+        TEST_ASSERT_EQUAL_STRING("4068.160", result.c_str());
+        delete post;
+
+        // --- a rejecting low reading breaks the streak ---
+        post = setup(4065.946);
+        setDigits(post, {4, 0, 6, 8, 0, 0, 0});
+        process_doFlow(post);
+        setDigits(post, {4, 0, 6, 8, 1, 0, 0});
+        process_doFlow(post);
+        setDigits(post, {4, 0, 6, 4, 1, 0, 0});   // misread low -> Neg. Rate -> streak reset
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        TEST_ASSERT_NOT_NULL(strstr(post->getReadoutError().c_str(), "Neg. Rate"));
+        setDigits(post, {4, 0, 6, 8, 1, 5, 0});
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        TEST_ASSERT_NOT_NULL(strstr(post->getReadoutError().c_str(), "Rate too high"));
+        TEST_ASSERT_EQUAL_STRING("4065.946", post->GetPreValue("").c_str());
+        delete post;
+
+        // --- spread larger than AutoResyncTolerance must not be adopted ---
+        post = setup(4065.946);
+        setDigits(post, {4, 0, 6, 8, 0, 0, 0});
+        process_doFlow(post);
+        setDigits(post, {4, 0, 6, 8, 1, 5, 0});
+        process_doFlow(post);
+        setDigits(post, {4, 0, 6, 8, 3, 1, 0});   // 4068.310 -> range 0.310 > 0.2 -> streak restarts
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        TEST_ASSERT_NOT_NULL(strstr(post->getReadoutError().c_str(), "Rate too high"));
+        TEST_ASSERT_EQUAL_STRING("4065.946", post->GetPreValue("").c_str());
+        delete post;
+
+        // --- disabled AutoResync never adopts ---
+        post = setup(4065.946);
+        (*post->GetNumbers())[0]->AutoResyncEnabled = false;
+        setDigits(post, {4, 0, 6, 8, 0, 0, 0});
+        process_doFlow(post);
+        setDigits(post, {4, 0, 6, 8, 1, 0, 6});
+        process_doFlow(post);
+        setDigits(post, {4, 0, 6, 8, 1, 4, 6});
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        TEST_ASSERT_EQUAL_STRING("4065.946", post->GetPreValue("").c_str());
+        delete post;
+
+        // --- jump beyond AutoResyncMaxAhead must not be adopted ---
+        post = setup(4050.946);
+        setDigits(post, {4, 0, 6, 0, 0, 0, 0});
+        process_doFlow(post);
+        setDigits(post, {4, 0, 6, 0, 0, 1, 0});
+        process_doFlow(post);
+        setDigits(post, {4, 0, 6, 0, 0, 2, 0});
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        TEST_ASSERT_EQUAL_STRING("4050.946", post->GetPreValue("").c_str());
+        delete post;
+}

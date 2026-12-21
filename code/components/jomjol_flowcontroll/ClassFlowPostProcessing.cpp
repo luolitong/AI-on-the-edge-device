@@ -2,6 +2,8 @@
 #include "ClassFlowTakeImage.h"
 #include "ClassLogFile.h"
 
+#include <algorithm>
+#include <cmath>
 #include <iomanip>
 #include <sstream>
 
@@ -576,6 +578,108 @@ void ClassFlowPostProcessing::handlecheckDigitIncreaseConsistency(std::string _d
     }
 }
 
+void ClassFlowPostProcessing::handleAutoResyncEnabled(std::string _decsep, std::string _value)
+{
+    std::string _digit;
+    int _pospunkt = _decsep.find_first_of(".");
+
+    if (_pospunkt > -1) {
+        _digit = _decsep.substr(0, _pospunkt);
+    }
+    else {
+        _digit = "default";
+    }
+
+    for (int j = 0; j < NUMBERS.size(); ++j) {
+        bool _rt = alphanumericToBoolean(_value);
+
+        if ((_digit == "default") || (NUMBERS[j]->name == _digit)) {
+            NUMBERS[j]->AutoResyncEnabled = _rt;
+        }
+    }
+}
+
+void ClassFlowPostProcessing::handleAutoResyncCount(std::string _decsep, std::string _value)
+{
+    std::string _digit;
+    int _pospunkt = _decsep.find_first_of(".");
+
+    if (_pospunkt > -1) {
+        _digit = _decsep.substr(0, _pospunkt);
+    }
+    else {
+        _digit = "default";
+    }
+
+    for (int j = 0; j < NUMBERS.size(); ++j) {
+        int _zwdc = 3;
+
+        if (isStringNumeric(_value)) {
+            _zwdc = std::stoi(_value);
+            if (_zwdc < 2) {
+                _zwdc = 2;  // a single rejected reading is never enough for a resync
+            }
+        }
+
+        if ((_digit == "default") || (NUMBERS[j]->name == _digit)) {
+            NUMBERS[j]->AutoResyncCount = _zwdc;
+        }
+    }
+}
+
+void ClassFlowPostProcessing::handleAutoResyncTolerance(std::string _decsep, std::string _value)
+{
+    std::string _digit;
+    int _pospunkt = _decsep.find_first_of(".");
+
+    if (_pospunkt > -1) {
+        _digit = _decsep.substr(0, _pospunkt);
+    }
+    else {
+        _digit = "default";
+    }
+
+    for (int j = 0; j < NUMBERS.size(); ++j) {
+        double _zwdc = 0.2;
+
+        if (isStringNumeric(_value)) {
+            _zwdc = std::stod(_value);
+            if (_zwdc < 0) {
+                _zwdc = 0;
+            }
+        }
+
+        if ((_digit == "default") || (NUMBERS[j]->name == _digit)) {
+            NUMBERS[j]->AutoResyncTolerance = _zwdc;
+        }
+    }
+}
+
+void ClassFlowPostProcessing::handleAutoResyncMaxAhead(std::string _decsep, std::string _value)
+{
+    std::string _digit;
+    int _pospunkt = _decsep.find_first_of(".");
+
+    if (_pospunkt > -1) {
+        _digit = _decsep.substr(0, _pospunkt);
+    }
+    else {
+        _digit = "default";
+    }
+
+    for (int j = 0; j < NUMBERS.size(); ++j) {
+        double _zwdc = 5.0;
+
+        if (isStringNumeric(_value)) {
+            _zwdc = std::stod(_value);
+        }
+
+        if ((_digit == "default") || (NUMBERS[j]->name == _digit)) {
+            NUMBERS[j]->AutoResyncMaxAhead = _zwdc;
+        }
+    }
+}
+
 bool ClassFlowPostProcessing::ReadParameter(FILE* pfile, string& aktparamgraph) {
     std::vector<string> splitted;
     int _n;
@@ -652,6 +756,22 @@ bool ClassFlowPostProcessing::ReadParameter(FILE* pfile, string& aktparamgraph) 
                 PreValueAgeStartup = std::stoi(splitted[1]);
             }
         }
+
+        if ((toUpper(_param) == "AUTORESYNCENABLED") && (splitted.size() > 1)) {
+            handleAutoResyncEnabled(splitted[0], splitted[1]);
+        }
+
+        if ((toUpper(_param) == "AUTORESYNCCOUNT") && (splitted.size() > 1)) {
+            handleAutoResyncCount(splitted[0], splitted[1]);
+        }
+
+        if ((toUpper(_param) == "AUTORESYNCTOLERANCE") && (splitted.size() > 1)) {
+            handleAutoResyncTolerance(splitted[0], splitted[1]);
+        }
+
+        if ((toUpper(_param) == "AUTORESYNCMAXAHEAD") && (splitted.size() > 1)) {
+            handleAutoResyncMaxAhead(splitted[0], splitted[1]);
+        }
     }
 
     if (PreValueUse) {
@@ -723,6 +843,14 @@ void ClassFlowPostProcessing::InitNUMBERS() {
         _number->AnalogToDigitTransitionStart=9.2;
         _number->ContinuousLastDigit = false;
         _number->ChangeRateThreshold = 2;
+        _number->AutoResyncEnabled = true;
+        _number->AutoResyncCount = 3;
+        _number->AutoResyncTolerance = 0.2;
+        _number->AutoResyncMaxAhead = 5.0;
+        _number->autoResyncStreak = 0;
+        _number->autoResyncMin = 0;
+        _number->autoResyncMax = 0;
+        _number->autoResyncLast = 0;
 
         _number->Value = 0; // last value read out, incl. corrections
         _number->ReturnValue = ""; // corrected return value, possibly with error message
@@ -878,6 +1006,7 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
                 string _zw = NUMBERS[j]->name + ": Raw: " + NUMBERS[j]->ReturnRawValue + ", Value: " + NUMBERS[j]->ReturnValue + ", Status: " + NUMBERS[j]->ErrorMessageText;
                 LogFile.WriteToFile(ESP_LOG_INFO, TAG, _zw);
                 NUMBERS[j]->ReturnValue = "";
+                NUMBERS[j]->autoResyncStreak = 0;
                 NUMBERS[j]->timeStampLastValue = imagetime;
                 WriteDataLog(j);
                 continue; // there is no number because there is still an N.
@@ -946,6 +1075,7 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
                     NUMBERS[j]->ErrorMessageText = NUMBERS[j]->ErrorMessageText + "Neg. Rate - Read: " + zwvalue + " - Raw: " + NUMBERS[j]->ReturnRawValue + " - Pre: " + RundeOutput(NUMBERS[j]->PreValue, NUMBERS[j]->Nachkomma) + " "; 
                     NUMBERS[j]->Value = NUMBERS[j]->PreValue;
                     NUMBERS[j]->ReturnValue = "";
+                    NUMBERS[j]->autoResyncStreak = 0;
                     NUMBERS[j]->timeStampLastValue = imagetime;
 
                     string _zw = NUMBERS[j]->name + ": Raw: " + NUMBERS[j]->ReturnRawValue + ", Value: " + NUMBERS[j]->ReturnValue + ", Status: " + NUMBERS[j]->ErrorMessageText;
@@ -979,16 +1109,63 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
                 }
 
                 if (abs(_ratedifference) > abs(NUMBERS[j]->MaxRateValue)) {
-                    NUMBERS[j]->ErrorMessageText = NUMBERS[j]->ErrorMessageText + "Rate too high - Read: " + RundeOutput(NUMBERS[j]->Value, NUMBERS[j]->Nachkomma) + " - Pre: " + RundeOutput(NUMBERS[j]->PreValue, NUMBERS[j]->Nachkomma) + " - Rate: " + RundeOutput(_ratedifference, NUMBERS[j]->Nachkomma);
-                    NUMBERS[j]->Value = NUMBERS[j]->PreValue;
-                    NUMBERS[j]->ReturnValue = "";
-                    NUMBERS[j]->ReturnRateValue = "";
-                    NUMBERS[j]->timeStampLastValue = imagetime;
+                    // Auto resync: if several consecutive readings are rejected as "Rate too high" but
+                    // agree with each other, the meter has really moved on while PreValue stayed stale.
+                    // Adopt the stable higher reading instead of locking up forever.
+                    bool _autoResynced = false;
 
-                    string _zw = NUMBERS[j]->name + ": Raw: " + NUMBERS[j]->ReturnRawValue + ", Value: " + NUMBERS[j]->ReturnValue + ", Status: " + NUMBERS[j]->ErrorMessageText;
-                    LogFile.WriteToFile(ESP_LOG_ERROR, TAG, _zw);
-                    WriteDataLog(j);
-                    continue;
+                    if (NUMBERS[j]->AutoResyncEnabled && (NUMBERS[j]->Value > NUMBERS[j]->PreValue)) {
+                        double _candidate = NUMBERS[j]->Value;
+                        bool _continuesStreak = (NUMBERS[j]->autoResyncStreak > 0)
+                            && (fabs(_candidate - NUMBERS[j]->autoResyncLast) <= NUMBERS[j]->AutoResyncTolerance);
+                        double _newMin = _candidate;
+                        double _newMax = _candidate;
+
+                        if (_continuesStreak) {
+                            _newMin = std::min(NUMBERS[j]->autoResyncMin, _candidate);
+                            _newMax = std::max(NUMBERS[j]->autoResyncMax, _candidate);
+                            _continuesStreak = ((_newMax - _newMin) <= NUMBERS[j]->AutoResyncTolerance);
+                        }
+
+                        if (_continuesStreak) {
+                            NUMBERS[j]->autoResyncStreak++;
+                            NUMBERS[j]->autoResyncMin = _newMin;
+                            NUMBERS[j]->autoResyncMax = _newMax;
+                        }
+                        else {
+                            NUMBERS[j]->autoResyncStreak = 1;
+                            NUMBERS[j]->autoResyncMin = _candidate;
+                            NUMBERS[j]->autoResyncMax = _candidate;
+                        }
+                        NUMBERS[j]->autoResyncLast = _candidate;
+
+                        if ((NUMBERS[j]->autoResyncStreak >= NUMBERS[j]->AutoResyncCount)
+                            && ((_candidate - NUMBERS[j]->PreValue) <= NUMBERS[j]->AutoResyncMaxAhead)) {
+                            _autoResynced = true;
+                            LogFile.WriteToFile(ESP_LOG_WARN, TAG, "AutoResync: " + NUMBERS[j]->name + ": adopted stable higher reading "
+                                + RundeOutput(_candidate, NUMBERS[j]->Nachkomma) + " after " + std::to_string(NUMBERS[j]->autoResyncStreak)
+                                + " rejected rounds, old PreValue " + RundeOutput(NUMBERS[j]->PreValue, NUMBERS[j]->Nachkomma)
+                                + ", spread " + RundeOutput(NUMBERS[j]->autoResyncMax - NUMBERS[j]->autoResyncMin, NUMBERS[j]->Nachkomma));
+                        }
+                    }
+                    else {
+                        NUMBERS[j]->autoResyncStreak = 0;
+                    }
+
+                    if (!_autoResynced) {
+                        NUMBERS[j]->ErrorMessageText = NUMBERS[j]->ErrorMessageText + "Rate too high - Read: " + RundeOutput(NUMBERS[j]->Value, NUMBERS[j]->Nachkomma) + " - Pre: " + RundeOutput(NUMBERS[j]->PreValue, NUMBERS[j]->Nachkomma) + " - Rate: " + RundeOutput(_ratedifference, NUMBERS[j]->Nachkomma);
+                        NUMBERS[j]->Value = NUMBERS[j]->PreValue;
+                        NUMBERS[j]->ReturnValue = "";
+                        NUMBERS[j]->ReturnRateValue = "";
+                        NUMBERS[j]->timeStampLastValue = imagetime;
+
+                        string _zw = NUMBERS[j]->name + ": Raw: " + NUMBERS[j]->ReturnRawValue + ", Value: " + NUMBERS[j]->ReturnValue + ", Status: " + NUMBERS[j]->ErrorMessageText;
+                        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, _zw);
+                        WriteDataLog(j);
+                        continue;
+                    }
+
+                    NUMBERS[j]->autoResyncStreak = 0;
                 }
             }
 
@@ -1003,6 +1180,7 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
 
         NUMBERS[j]->timeStampLastValue = imagetime;    
         NUMBERS[j]->timeStampLastPreValue = imagetime;
+        NUMBERS[j]->autoResyncStreak = 0;
 
         NUMBERS[j]->ReturnValue = RundeOutput(NUMBERS[j]->Value, NUMBERS[j]->Nachkomma);
         NUMBERS[j]->ReturnPreValue = RundeOutput(NUMBERS[j]->PreValue, NUMBERS[j]->Nachkomma);
