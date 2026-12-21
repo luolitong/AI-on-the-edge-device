@@ -990,6 +990,56 @@
 
         <tr>
             <td class="indent2">
+                <label><class id="PostProcessing_AutoResyncEnabled_text" style="color:black;">Auto Resync</class></label>
+            </td>
+            <td>
+                <select id="PostProcessing_AutoResyncEnabled_value1">
+                    <option value="true">enabled (true)</option>
+                    <option value="false">disabled (false)</option>
+                </select>
+            </td>
+            <td>$TOOLTIP_PostProcessing_NUMBER.AutoResyncEnabled</td>
+        </tr>
+
+        <tr>
+            <td class="indent2">
+                <input type="checkbox" id="PostProcessing_AutoResyncCount_enabled" value="1"  onclick = 'InvertEnableItem("PostProcessing", "AutoResyncCount")' unchecked >
+                <label for=PostProcessing_AutoResyncCount_enabled><class id="PostProcessing_AutoResyncCount_text" style="color:black;">Auto Resync Count</class></label>
+            </td>
+            <td>
+                <input required type="number" id="PostProcessing_AutoResyncCount_value1" step="1" min="2" max="20" value="3"
+                    oninput="(!validity.rangeUnderflow||(value=2)) && (!validity.rangeOverflow||(value=20)) && 
+                        (!validity.stepMismatch||(value=parseInt(this.value)));">
+            </td>
+            <td>$TOOLTIP_PostProcessing_NUMBER.AutoResyncCount</td>
+        </tr>
+
+        <tr>
+            <td class="indent2">
+                <input type="checkbox" id="PostProcessing_AutoResyncTolerance_enabled" value="1"  onclick = 'InvertEnableItem("PostProcessing", "AutoResyncTolerance")' unchecked >
+                <label for=PostProcessing_AutoResyncTolerance_enabled><class id="PostProcessing_AutoResyncTolerance_text" style="color:black;">Auto Resync Tolerance</class></label>
+            </td>
+            <td>
+                <input required type="number" id="PostProcessing_AutoResyncTolerance_value1" size="13" min="0" step="any" value="0.2"
+                    oninput="(!validity.rangeUnderflow||(value=0));">
+            </td>
+            <td>$TOOLTIP_PostProcessing_NUMBER.AutoResyncTolerance</td>
+        </tr>
+
+        <tr>
+            <td class="indent2">
+                <input type="checkbox" id="PostProcessing_AutoResyncMaxAhead_enabled" value="1"  onclick = 'InvertEnableItem("PostProcessing", "AutoResyncMaxAhead")' unchecked >
+                <label for=PostProcessing_AutoResyncMaxAhead_enabled><class id="PostProcessing_AutoResyncMaxAhead_text" style="color:black;">Auto Resync Max Ahead</class></label>
+            </td>
+            <td>
+                <input required type="number" id="PostProcessing_AutoResyncMaxAhead_value1" size="13" min="0" step="any" value="5"
+                    oninput="(!validity.rangeUnderflow||(value=0));">
+            </td>
+            <td>$TOOLTIP_PostProcessing_NUMBER.AutoResyncMaxAhead</td>
+        </tr>
+
+        <tr>
+            <td class="indent2">
                 <label><class id="PostProcessing_ExtendedResolution_text" style="color:black;">Extended Resolution</class></label>
             </td>
             <td>
@@ -2271,6 +2321,10 @@ function UpdateInputIndividual(sel) {
         // ReadParameter(param, "PostProcessing", "IgnoreAllNaN", false, NUNBERSAkt);
         ReadParameter(param, "PostProcessing", "AllowNegativeRates", false, NUNBERSAkt);
         ReadParameter(param, "PostProcessing", "CheckDigitIncreaseConsistency", false, NUNBERSAkt);
+        ReadParameter(param, "PostProcessing", "AutoResyncEnabled", false, NUNBERSAkt);
+        ReadParameter(param, "PostProcessing", "AutoResyncCount", true, NUNBERSAkt);
+        ReadParameter(param, "PostProcessing", "AutoResyncTolerance", true, NUNBERSAkt);
+        ReadParameter(param, "PostProcessing", "AutoResyncMaxAhead", true, NUNBERSAkt);
         ReadParameter(param, "InfluxDB", "Field", true, NUNBERSAkt);
         ReadParameter(param, "InfluxDBv2", "Field", true, NUNBERSAkt);
         ReadParameter(param, "InfluxDB", "Measurement", true, NUNBERSAkt);
@@ -2292,6 +2346,10 @@ function UpdateInputIndividual(sel) {
     // WriteParameter(param, category, "PostProcessing", "IgnoreAllNaN", false, NUNBERSAkt);
     WriteParameter(param, category, "PostProcessing", "AllowNegativeRates", false, NUNBERSAkt);
     WriteParameter(param, category, "PostProcessing", "CheckDigitIncreaseConsistency", false, NUNBERSAkt);
+    WriteParameter(param, category, "PostProcessing", "AutoResyncEnabled", false, NUNBERSAkt);
+    WriteParameter(param, category, "PostProcessing", "AutoResyncCount", true, NUNBERSAkt);
+    WriteParameter(param, category, "PostProcessing", "AutoResyncTolerance", true, NUNBERSAkt);
+    WriteParameter(param, category, "PostProcessing", "AutoResyncMaxAhead", true, NUNBERSAkt);
     WriteParameter(param, category, "InfluxDB", "Field", true, NUNBERSAkt);
     WriteParameter(param, category, "InfluxDBv2", "Field", true, NUNBERSAkt);
     WriteParameter(param, category, "InfluxDB", "Measurement", true, NUNBERSAkt);

@@ -183,6 +183,10 @@ function ParseConfig() {
     // ParamAddValue(param, catname, "IgnoreAllNaN", 1, true, "false");
     ParamAddValue(param, catname, "ErrorMessage");
     ParamAddValue(param, catname, "CheckDigitIncreaseConsistency", 1, true, "false");
+    ParamAddValue(param, catname, "AutoResyncEnabled", 1, true, "true");
+    ParamAddValue(param, catname, "AutoResyncCount", 1, true, "3");
+    ParamAddValue(param, catname, "AutoResyncTolerance", 1, true, "0.2");
+    ParamAddValue(param, catname, "AutoResyncMaxAhead", 1, true, "5");
 
     var catname = "MQTT";
     category[catname] = new Object();
