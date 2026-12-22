@@ -1040,6 +1040,30 @@
 
         <tr>
             <td class="indent2">
+                <input type="checkbox" id="PostProcessing_AutoResyncDownTolerance_enabled" value="1"  onclick = 'InvertEnableItem("PostProcessing", "AutoResyncDownTolerance")' unchecked >
+                <label for=PostProcessing_AutoResyncDownTolerance_enabled><class id="PostProcessing_AutoResyncDownTolerance_text" style="color:black;">Auto Resync Down Tolerance</class></label>
+            </td>
+            <td>
+                <input required type="number" id="PostProcessing_AutoResyncDownTolerance_value1" size="13" min="0" step="any" value="0.05"
+                    oninput="(!validity.rangeUnderflow||(value=0));">
+            </td>
+            <td>$TOOLTIP_PostProcessing_NUMBER.AutoResyncDownTolerance</td>
+        </tr>
+
+        <tr>
+            <td class="indent2">
+                <input type="checkbox" id="PostProcessing_AutoResyncMaxDrop_enabled" value="1"  onclick = 'InvertEnableItem("PostProcessing", "AutoResyncMaxDrop")' unchecked >
+                <label for=PostProcessing_AutoResyncMaxDrop_enabled><class id="PostProcessing_AutoResyncMaxDrop_text" style="color:black;">Auto Resync Max Drop</class></label>
+            </td>
+            <td>
+                <input required type="number" id="PostProcessing_AutoResyncMaxDrop_value1" size="13" min="0" step="any" value="0.30"
+                    oninput="(!validity.rangeUnderflow||(value=0));">
+            </td>
+            <td>$TOOLTIP_PostProcessing_NUMBER.AutoResyncMaxDrop</td>
+        </tr>
+
+        <tr>
+            <td class="indent2">
                 <label><class id="PostProcessing_ExtendedResolution_text" style="color:black;">Extended Resolution</class></label>
             </td>
             <td>
@@ -2325,6 +2349,8 @@ function UpdateInputIndividual(sel) {
         ReadParameter(param, "PostProcessing", "AutoResyncCount", true, NUNBERSAkt);
         ReadParameter(param, "PostProcessing", "AutoResyncTolerance", true, NUNBERSAkt);
         ReadParameter(param, "PostProcessing", "AutoResyncMaxAhead", true, NUNBERSAkt);
+        ReadParameter(param, "PostProcessing", "AutoResyncDownTolerance", true, NUNBERSAkt);
+        ReadParameter(param, "PostProcessing", "AutoResyncMaxDrop", true, NUNBERSAkt);
         ReadParameter(param, "InfluxDB", "Field", true, NUNBERSAkt);
         ReadParameter(param, "InfluxDBv2", "Field", true, NUNBERSAkt);
         ReadParameter(param, "InfluxDB", "Measurement", true, NUNBERSAkt);
@@ -2350,6 +2376,8 @@ function UpdateInputIndividual(sel) {
     WriteParameter(param, category, "PostProcessing", "AutoResyncCount", true, NUNBERSAkt);
     WriteParameter(param, category, "PostProcessing", "AutoResyncTolerance", true, NUNBERSAkt);
     WriteParameter(param, category, "PostProcessing", "AutoResyncMaxAhead", true, NUNBERSAkt);
+    WriteParameter(param, category, "PostProcessing", "AutoResyncDownTolerance", true, NUNBERSAkt);
+    WriteParameter(param, category, "PostProcessing", "AutoResyncMaxDrop", true, NUNBERSAkt);
     WriteParameter(param, category, "InfluxDB", "Field", true, NUNBERSAkt);
     WriteParameter(param, category, "InfluxDBv2", "Field", true, NUNBERSAkt);
     WriteParameter(param, category, "InfluxDB", "Measurement", true, NUNBERSAkt);

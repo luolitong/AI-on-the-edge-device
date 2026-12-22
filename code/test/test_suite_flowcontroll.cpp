@@ -145,6 +145,8 @@ void task_UnityTesting(void *pvParameter)
         RUN_TEST(test_doFlowPP4);
         printf("---------------------------------------------------------------------------\n");
         RUN_TEST(test_doFlowPP_AutoResync);
+        printf("---------------------------------------------------------------------------\n");
+        RUN_TEST(test_doFlowPP_AutoResyncDown);
     UNITY_END();
 
     while(1);
@@ -172,6 +174,7 @@ extern "C" void app_main()
     RUN_TEST(test_doFlowPP3);
     RUN_TEST(test_doFlowPP4);
     RUN_TEST(test_doFlowPP_AutoResync);
+    RUN_TEST(test_doFlowPP_AutoResyncDown);
 
     // getReadoutRawString test
     RUN_TEST(test_getReadoutRawString);

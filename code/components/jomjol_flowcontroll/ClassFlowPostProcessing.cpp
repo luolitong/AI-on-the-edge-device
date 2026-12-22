@@ -680,6 +680,62 @@ void ClassFlowPostProcessing::handleAutoResyncMaxAhead(std::string _decsep, std:
     }
 }
 
+void ClassFlowPostProcessing::handleAutoResyncDownTolerance(std::string _decsep, std::string _value)
+{
+    std::string _digit;
+    int _pospunkt = _decsep.find_first_of(".");
+
+    if (_pospunkt > -1) {
+        _digit = _decsep.substr(0, _pospunkt);
+    }
+    else {
+        _digit = "default";
+    }
+
+    for (int j = 0; j < NUMBERS.size(); ++j) {
+        double _zwdc = 0.05;
+
+        if (isStringNumeric(_value)) {
+            _zwdc = std::stod(_value);
+            if (_zwdc < 0) {
+                _zwdc = 0;
+            }
+        }
+
+        if ((_digit == "default") || (NUMBERS[j]->name == _digit)) {
+            NUMBERS[j]->AutoResyncDownTolerance = _zwdc;
+        }
+    }
+}
+
+void ClassFlowPostProcessing::handleAutoResyncMaxDrop(std::string _decsep, std::string _value)
+{
+    std::string _digit;
+    int _pospunkt = _decsep.find_first_of(".");
+
+    if (_pospunkt > -1) {
+        _digit = _decsep.substr(0, _pospunkt);
+    }
+    else {
+        _digit = "default";
+    }
+
+    for (int j = 0; j < NUMBERS.size(); ++j) {
+        double _zwdc = 0.30;
+
+        if (isStringNumeric(_value)) {
+            _zwdc = std::stod(_value);
+            if (_zwdc < 0) {
+                _zwdc = 0;
+            }
+        }
+
+        if ((_digit == "default") || (NUMBERS[j]->name == _digit)) {
+            NUMBERS[j]->AutoResyncMaxDrop = _zwdc;
+        }
+    }
+}
+
 bool ClassFlowPostProcessing::ReadParameter(FILE* pfile, string& aktparamgraph) {
     std::vector<string> splitted;
     int _n;
@@ -772,6 +828,14 @@ bool ClassFlowPostProcessing::ReadParameter(FILE* pfile, string& aktparamgraph) 
         if ((toUpper(_param) == "AUTORESYNCMAXAHEAD") && (splitted.size() > 1)) {
             handleAutoResyncMaxAhead(splitted[0], splitted[1]);
         }
+
+        if ((toUpper(_param) == "AUTORESYNCDOWNTOLERANCE") && (splitted.size() > 1)) {
+            handleAutoResyncDownTolerance(splitted[0], splitted[1]);
+        }
+
+        if ((toUpper(_param) == "AUTORESYNCMAXDROP") && (splitted.size() > 1)) {
+            handleAutoResyncMaxDrop(splitted[0], splitted[1]);
+        }
     }
 
     if (PreValueUse) {
@@ -847,10 +911,16 @@ void ClassFlowPostProcessing::InitNUMBERS() {
         _number->AutoResyncCount = 3;
         _number->AutoResyncTolerance = 0.2;
         _number->AutoResyncMaxAhead = 5.0;
+        _number->AutoResyncDownTolerance = 0.05;
+        _number->AutoResyncMaxDrop = 0.30;
         _number->autoResyncStreak = 0;
         _number->autoResyncMin = 0;
         _number->autoResyncMax = 0;
         _number->autoResyncLast = 0;
+        _number->autoResyncDownStreak = 0;
+        _number->autoResyncDownMin = 0;
+        _number->autoResyncDownMax = 0;
+        _number->autoResyncDownLast = 0;
 
         _number->Value = 0; // last value read out, incl. corrections
         _number->ReturnValue = ""; // corrected return value, possibly with error message
@@ -1007,6 +1077,7 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
                 LogFile.WriteToFile(ESP_LOG_INFO, TAG, _zw);
                 NUMBERS[j]->ReturnValue = "";
                 NUMBERS[j]->autoResyncStreak = 0;
+                NUMBERS[j]->autoResyncDownStreak = 0;
                 NUMBERS[j]->timeStampLastValue = imagetime;
                 WriteDataLog(j);
                 continue; // there is no number because there is still an N.
@@ -1063,8 +1134,77 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
 
             if ((!NUMBERS[j]->AllowNegativeRates) && (NUMBERS[j]->Value < NUMBERS[j]->PreValue)) {
                 LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "handleAllowNegativeRate for device: " + NUMBERS[j]->name);
-					
-                if ((NUMBERS[j]->Value < NUMBERS[j]->PreValue)) {
+
+                // Auto resync (downward): consecutive rejected "Neg. Rate" readings that stay
+                // stable just below PreValue mean the recognition settled on a neighbouring value
+                // (e.g. the last red wheel sits between two digits and keeps yielding 'N', so the
+                // stale PreValue digit is substituted and the reading stays a few 0.001 too low).
+                // Adopt it only under strict guards:
+                //   - raw reading matches PreValue except for the last two characters,
+                //   - at most one unrecognized digit 'N',
+                //   - drop below PreValue <= AutoResyncMaxDrop,
+                //   - spread and step of the candidates <= AutoResyncDownTolerance for AutoResyncCount rounds.
+                bool _autoResyncedDown = false;
+
+                if (NUMBERS[j]->AutoResyncEnabled) {
+                    double _candidate = NUMBERS[j]->Value;
+                    double _behind = NUMBERS[j]->PreValue - _candidate;
+                    std::string _raw = NUMBERS[j]->ReturnRawValue;
+                    std::string _preStr = RundeOutput(NUMBERS[j]->PreValue, NUMBERS[j]->Nachkomma);
+
+                    int _nanCount = 0;
+                    for (size_t k = 0; k < _raw.size(); ++k) {
+                        if (_raw[k] == 'N') {
+                            _nanCount++;
+                        }
+                    }
+
+                    bool _rawPlausible = (_raw.size() == _preStr.size()) && (_raw.size() >= 2)
+                        && (_nanCount <= 1)
+                        && (_raw.compare(0, _raw.size() - 2, _preStr, 0, _preStr.size() - 2) == 0);
+
+                    if (_rawPlausible && (_behind > 0) && (_behind <= NUMBERS[j]->AutoResyncMaxDrop)) {
+                        bool _continuesStreak = (NUMBERS[j]->autoResyncDownStreak > 0)
+                            && (fabs(_candidate - NUMBERS[j]->autoResyncDownLast) <= NUMBERS[j]->AutoResyncDownTolerance);
+                        double _newMin = _candidate;
+                        double _newMax = _candidate;
+
+                        if (_continuesStreak) {
+                            _newMin = std::min(NUMBERS[j]->autoResyncDownMin, _candidate);
+                            _newMax = std::max(NUMBERS[j]->autoResyncDownMax, _candidate);
+                            _continuesStreak = ((_newMax - _newMin) <= NUMBERS[j]->AutoResyncDownTolerance);
+                        }
+
+                        if (_continuesStreak) {
+                            NUMBERS[j]->autoResyncDownStreak++;
+                            NUMBERS[j]->autoResyncDownMin = _newMin;
+                            NUMBERS[j]->autoResyncDownMax = _newMax;
+                        }
+                        else {
+                            NUMBERS[j]->autoResyncDownStreak = 1;
+                            NUMBERS[j]->autoResyncDownMin = _candidate;
+                            NUMBERS[j]->autoResyncDownMax = _candidate;
+                        }
+                        NUMBERS[j]->autoResyncDownLast = _candidate;
+
+                        if (NUMBERS[j]->autoResyncDownStreak >= NUMBERS[j]->AutoResyncCount) {
+                            _autoResyncedDown = true;
+                            LogFile.WriteToFile(ESP_LOG_WARN, TAG, "AutoResync: " + NUMBERS[j]->name + ": adopted stable lower reading "
+                                + RundeOutput(_candidate, NUMBERS[j]->Nachkomma) + " after " + std::to_string(NUMBERS[j]->autoResyncDownStreak)
+                                + " rejected rounds, old PreValue " + RundeOutput(NUMBERS[j]->PreValue, NUMBERS[j]->Nachkomma)
+                                + ", raw " + _raw
+                                + ", spread " + RundeOutput(NUMBERS[j]->autoResyncDownMax - NUMBERS[j]->autoResyncDownMin, NUMBERS[j]->Nachkomma));
+                        }
+                    }
+                    else {
+                        NUMBERS[j]->autoResyncDownStreak = 0;
+                    }
+                }
+                else {
+                    NUMBERS[j]->autoResyncDownStreak = 0;
+                }
+
+                if (!_autoResyncedDown) {
                     // more debug if extended resolution is on, see #2447
                     if (NUMBERS[j]->isExtendedResolution) {
                         LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Neg: value=" + std::to_string(NUMBERS[j]->Value) 
@@ -1083,6 +1223,8 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
                     WriteDataLog(j);
                     continue;
                 }
+
+                NUMBERS[j]->autoResyncStreak = 0;
             }
 
             #ifdef SERIAL_DEBUG
@@ -1109,6 +1251,9 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
                 }
 
                 if (abs(_ratedifference) > abs(NUMBERS[j]->MaxRateValue)) {
+                    // a rejected high reading is never part of a downward resync streak
+                    NUMBERS[j]->autoResyncDownStreak = 0;
+
                     // Auto resync: if several consecutive readings are rejected as "Rate too high" but
                     // agree with each other, the meter has really moved on while PreValue stayed stale.
                     // Adopt the stable higher reading instead of locking up forever.
@@ -1181,6 +1326,7 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
         NUMBERS[j]->timeStampLastValue = imagetime;    
         NUMBERS[j]->timeStampLastPreValue = imagetime;
         NUMBERS[j]->autoResyncStreak = 0;
+        NUMBERS[j]->autoResyncDownStreak = 0;
 
         NUMBERS[j]->ReturnValue = RundeOutput(NUMBERS[j]->Value, NUMBERS[j]->Nachkomma);
         NUMBERS[j]->ReturnPreValue = RundeOutput(NUMBERS[j]->PreValue, NUMBERS[j]->Nachkomma);

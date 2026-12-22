@@ -710,3 +710,108 @@ void test_doFlowPP_AutoResync() {
         TEST_ASSERT_EQUAL_STRING("4050.946", post->GetPreValue("").c_str());
         delete post;
 }
+
+void test_doFlowPP_AutoResyncDown() {
+        auto setDigits = [](UnderTestPost* p, std::vector<int> d) {
+            general* gen_digit = p->flowDigit->GetGENERAL("default", true);
+            for (size_t i = 0; i < d.size(); i++) {
+                gen_digit->ROI[i]->result_klasse = d[i];
+                gen_digit->ROI[i]->result_float = (float) d[i];
+            }
+        };
+        auto setup = [](double preValue) {
+            UnderTestPost* p = init_do_flow({}, {4, 0, 7, 8, 4, 5, 4}, Digit, false, false, -3);
+            setAllowNegatives(p, false);
+            setPreValue(p, preValue);
+            p->PreValueUse = true;
+            NumberPost* number = (*p->GetNumbers())[0];
+            number->PreValueOkay = true;
+            number->useMaxRateValue = true;
+            number->MaxRateValue = 1.0;
+            number->MaxRateType = AbsoluteChange;
+            return p;
+        };
+
+        // --- stable reading a few 0.001 below PreValue is adopted after AutoResyncCount rounds ---
+        // raw 4078.44N: the last red wheel sits between two digits and yields 'N'; it is filled from
+        // PreValue (last digit 4) -> candidate 4078.444, 0.010 below PreValue 4078.454.
+        UnderTestPost* post = setup(4078.454);
+        setDigits(post, {4, 0, 7, 8, 4, 4, 10});
+        std::string result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        TEST_ASSERT_NOT_NULL(strstr(post->getReadoutError().c_str(), "Neg. Rate"));
+        TEST_ASSERT_EQUAL_STRING("4078.454", post->GetPreValue("").c_str());
+
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        TEST_ASSERT_NOT_NULL(strstr(post->getReadoutError().c_str(), "Neg. Rate"));
+
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("no error", post->getReadoutError().c_str());
+        TEST_ASSERT_EQUAL_STRING("4078.444", result.c_str());
+        TEST_ASSERT_EQUAL_STRING("4078.444", post->GetPreValue("").c_str());
+
+        // next normal reading is accepted as usual
+        setDigits(post, {4, 0, 7, 8, 4, 6, 1});
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("no error", post->getReadoutError().c_str());
+        TEST_ASSERT_EQUAL_STRING("4078.461", result.c_str());
+        delete post;
+
+        // --- drop larger than AutoResyncMaxDrop must not be adopted ---
+        post = setup(4078.454);
+        setDigits(post, {4, 0, 4, 8, 0, 0, 4});   // 4048.004 -> 30.45 below PreValue
+        for (int i = 0; i < 4; i++) {
+            result = process_doFlow(post);
+            TEST_ASSERT_EQUAL_STRING("", result.c_str());
+            TEST_ASSERT_NOT_NULL(strstr(post->getReadoutError().c_str(), "Neg. Rate"));
+        }
+        TEST_ASSERT_EQUAL_STRING("4078.454", post->GetPreValue("").c_str());
+        delete post;
+
+        // --- more than one 'N' must not be adopted ---
+        post = setup(4078.454);
+        setDigits(post, {4, 0, 7, 8, 10, 1, 10});   // raw 4078.N1N -> 4078.414
+        for (int i = 0; i < 4; i++) {
+            result = process_doFlow(post);
+            TEST_ASSERT_EQUAL_STRING("", result.c_str());
+            TEST_ASSERT_NOT_NULL(strstr(post->getReadoutError().c_str(), "Neg. Rate"));
+        }
+        TEST_ASSERT_EQUAL_STRING("4078.454", post->GetPreValue("").c_str());
+        delete post;
+
+        // --- digits before the last two characters differing from PreValue must not be adopted ---
+        post = setup(4078.454);
+        setDigits(post, {4, 0, 7, 8, 3, 4, 10});   // raw 4078.34N -> 4078.344
+        for (int i = 0; i < 4; i++) {
+            result = process_doFlow(post);
+            TEST_ASSERT_EQUAL_STRING("", result.c_str());
+            TEST_ASSERT_NOT_NULL(strstr(post->getReadoutError().c_str(), "Neg. Rate"));
+        }
+        TEST_ASSERT_EQUAL_STRING("4078.454", post->GetPreValue("").c_str());
+        delete post;
+
+        // --- spread larger than AutoResyncDownTolerance breaks the streak ---
+        post = setup(4078.454);
+        setDigits(post, {4, 0, 7, 8, 4, 4, 10});   // 4078.444
+        process_doFlow(post);
+        setDigits(post, {4, 0, 7, 8, 4, 3, 10});   // 4078.434
+        process_doFlow(post);
+        setDigits(post, {4, 0, 7, 8, 3, 8, 10});   // 4078.384 -> spread 0.060 > 0.05 -> restart
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        TEST_ASSERT_NOT_NULL(strstr(post->getReadoutError().c_str(), "Neg. Rate"));
+        TEST_ASSERT_EQUAL_STRING("4078.454", post->GetPreValue("").c_str());
+        delete post;
+
+        // --- disabled AutoResync never adopts downward ---
+        post = setup(4078.454);
+        (*post->GetNumbers())[0]->AutoResyncEnabled = false;
+        setDigits(post, {4, 0, 7, 8, 4, 4, 10});
+        for (int i = 0; i < 4; i++) {
+            result = process_doFlow(post);
+            TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        }
+        TEST_ASSERT_EQUAL_STRING("4078.454", post->GetPreValue("").c_str());
+        delete post;
+}

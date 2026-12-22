@@ -51,6 +51,8 @@ protected:
     void handleAutoResyncCount(std::string _decsep, std::string _value);
     void handleAutoResyncTolerance(std::string _decsep, std::string _value);
     void handleAutoResyncMaxAhead(std::string _decsep, std::string _value);
+    void handleAutoResyncDownTolerance(std::string _decsep, std::string _value);
+    void handleAutoResyncMaxDrop(std::string _decsep, std::string _value);
 
     void WriteDataLog(int _index);
 

@@ -187,6 +187,8 @@ function ParseConfig() {
     ParamAddValue(param, catname, "AutoResyncCount", 1, true, "3");
     ParamAddValue(param, catname, "AutoResyncTolerance", 1, true, "0.2");
     ParamAddValue(param, catname, "AutoResyncMaxAhead", 1, true, "5");
+    ParamAddValue(param, catname, "AutoResyncDownTolerance", 1, true, "0.05");
+    ParamAddValue(param, catname, "AutoResyncMaxDrop", 1, true, "0.30");
 
     var catname = "MQTT";
     category[catname] = new Object();

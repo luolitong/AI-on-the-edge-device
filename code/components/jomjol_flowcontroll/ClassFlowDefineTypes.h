@@ -78,15 +78,22 @@ struct NumberPost {
     bool isExtendedResolution;  // extendResolution; Adds the decimal place of the least significant analog ROI to the value
 
     // Auto resync: recover from a stuck PreValue when consecutive rejected readings
-    // ("Rate too high") are mutually consistent, i.e. the meter has really moved on.
+    // ("Rate too high" or "Neg. Rate") are mutually consistent, i.e. the meter has
+    // really moved on or the recognition settled on a stable neighbouring value.
     bool AutoResyncEnabled;     // autoResyncEnabled; enable the auto resync recovery
     int AutoResyncCount;        // autoResyncCount; consecutive consistent rejected readings needed
-    double AutoResyncTolerance; // autoResyncTolerance; max allowed spread of the candidate readings
+    double AutoResyncTolerance; // autoResyncTolerance; max allowed spread of the candidate readings (upward)
     double AutoResyncMaxAhead;  // autoResyncMaxAhead; max allowed distance of the candidate above PreValue
-    int autoResyncStreak;       // runtime state: current number of consistent rejected readings
+    double AutoResyncDownTolerance; // autoResyncDownTolerance; max allowed spread/step of the candidate readings (downward)
+    double AutoResyncMaxDrop;   // autoResyncMaxDrop; max allowed distance of the candidate below PreValue
+    int autoResyncStreak;       // runtime state: current number of consistent rejected readings (upward)
     double autoResyncMin;       // runtime state: lowest candidate of the current streak
     double autoResyncMax;       // runtime state: highest candidate of the current streak
     double autoResyncLast;      // runtime state: last rejected candidate
+    int autoResyncDownStreak;   // runtime state: current number of consistent rejected readings (downward)
+    double autoResyncDownMin;   // runtime state: lowest candidate of the current downward streak
+    double autoResyncDownMax;   // runtime state: highest candidate of the current downward streak
+    double autoResyncDownLast;  // runtime state: last rejected downward candidate
 
     general *digit_roi;         // digitRoi; set of digit ROIs for the sequence
     general *analog_roi;        // analogRoi; set of analog ROIs for the sequence
