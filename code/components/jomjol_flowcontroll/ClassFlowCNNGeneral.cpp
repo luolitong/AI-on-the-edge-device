@@ -791,8 +791,10 @@ int ClassFlowCNNGeneral::classifyDigitWithRetry(CTfLiteClass *tflite, int _analo
     }
 
     if ((digitRetryMaxPerRound > 0) && (retriesUsed >= digitRetryMaxPerRound)) {
-        ESP_LOGW(TAG, "DigitRetry %s/%s t=%s: skipped (max per round %d reached), center %d(%.2f)",
+        char retryMsg[256];
+        snprintf(retryMsg, sizeof(retryMsg), "DigitRetry %s/%s t=%s: skipped (max per round %d reached), center %d(%.2f)",
                  GENERAL[_analog]->name.c_str(), r->name.c_str(), time.c_str(), digitRetryMaxPerRound, centerCls, centerProb);
+        LogFile.WriteToFile(ESP_LOG_WARN, TAG, retryMsg);
         return centerCls;
     }
 
@@ -825,8 +827,10 @@ int ClassFlowCNNGeneral::classifyDigitWithRetry(CTfLiteClass *tflite, int _analo
     }
 
     if (!ensureDigitRetryScratch(r->deltax, r->deltay)) {
-        ESP_LOGW(TAG, "DigitRetry %s/%s t=%s: scratch allocation failed, keep center %d(%.2f)",
+        char retryMsg[256];
+        snprintf(retryMsg, sizeof(retryMsg), "DigitRetry %s/%s t=%s: scratch allocation failed, keep center %d(%.2f)",
                  GENERAL[_analog]->name.c_str(), r->name.c_str(), time.c_str(), centerCls, centerProb);
+        LogFile.WriteToFile(ESP_LOG_WARN, TAG, retryMsg);
         return centerCls;
     }
 
@@ -916,9 +920,11 @@ int ClassFlowCNNGeneral::classifyDigitWithRetry(CTfLiteClass *tflite, int _analo
         snprintf(offsetSummary + pos, sizeof(offsetSummary) - pos, ",...");
     }
 
-    ESP_LOGW(TAG, "DigitRetry %s/%s t=%s: center %d(%.2f) offsets=%d(invalid=%d) agg=%d final=%d elapsed=%dms votes=[%s]",
+    char retryMsg[480];
+    snprintf(retryMsg, sizeof(retryMsg), "DigitRetry %s/%s t=%s: center %d(%.2f) offsets=%d(invalid=%d) agg=%d final=%d elapsed=%dms votes=[%s]",
              GENERAL[_analog]->name.c_str(), r->name.c_str(), time.c_str(),
              centerCls, centerProb, attempted, invalid, digitRetryAggregate, finalCls, elapsed_ms, offsetSummary);
+    LogFile.WriteToFile(ESP_LOG_WARN, TAG, retryMsg);
 
     return finalCls;
 }
