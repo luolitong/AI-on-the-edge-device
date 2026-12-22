@@ -785,6 +785,73 @@
             <td>$TOOLTIP_Digits_CNNGoodThreshold</td>
         </tr>
 
+        <tr class="DigitItem expert" unused_id="ex92">
+            <td class="indent1">
+                <input type="checkbox" id="Digits_DigitRetryMode_enabled" value="1"  onclick = 'InvertEnableItem("Digits", "DigitRetryMode")' unchecked >
+                <label for=Digits_DigitRetryMode_enabled><class id="Digits_DigitRetryMode_text" style="color:black;">Digit Retry Mode</class></label>
+            </td>
+            <td>
+                <select id="Digits_DigitRetryMode_value1">
+                    <option value="off">off</option>
+                    <option value="failfast">failfast</option>
+                    <option value="always">always</option>
+                </select>
+            </td>
+            <td>$TOOLTIP_Digits_DigitRetryMode</td>
+        </tr>
+
+        <tr class="DigitItem expert" unused_id="ex93">
+            <td class="indent1">
+                <input type="checkbox" id="Digits_DigitRetryThreshold_enabled" value="1"  onclick = 'InvertEnableItem("Digits", "DigitRetryThreshold")' unchecked >
+                <label for=Digits_DigitRetryThreshold_enabled><class id="Digits_DigitRetryThreshold_text" style="color:black;">Digit Retry Threshold</class></label>
+            </td>
+            <td>
+                <input required type="number" id="Digits_DigitRetryThreshold_value1" min="0" max="1" step="0.05" value="0.8"
+                    oninput="(!validity.rangeUnderflow||(value=0)) && (!validity.rangeOverflow||(value=1));">
+            </td>
+            <td>$TOOLTIP_Digits_DigitRetryThreshold</td>
+        </tr>
+
+        <tr class="DigitItem expert" unused_id="ex94">
+            <td class="indent1">
+                <input type="checkbox" id="Digits_DigitRetryRadius_enabled" value="1"  onclick = 'InvertEnableItem("Digits", "DigitRetryRadius")' unchecked >
+                <label for=Digits_DigitRetryRadius_enabled><class id="Digits_DigitRetryRadius_text" style="color:black;">Digit Retry Radius</class></label>
+            </td>
+            <td>
+                <input required type="number" id="Digits_DigitRetryRadius_value1" min="0" max="3" step="1" value="1"
+                    oninput="(!validity.rangeUnderflow||(value=0)) && (!validity.rangeOverflow||(value=3)) &&
+                        (!validity.stepMismatch||(value=parseInt(this.value)));">
+            </td>
+            <td>$TOOLTIP_Digits_DigitRetryRadius</td>
+        </tr>
+
+        <tr class="DigitItem expert" unused_id="ex95">
+            <td class="indent1">
+                <input type="checkbox" id="Digits_DigitRetryAggregate_enabled" value="1"  onclick = 'InvertEnableItem("Digits", "DigitRetryAggregate")' unchecked >
+                <label for=Digits_DigitRetryAggregate_enabled><class id="Digits_DigitRetryAggregate_text" style="color:black;">Digit Retry Aggregate</class></label>
+            </td>
+            <td>
+                <select id="Digits_DigitRetryAggregate_value1">
+                    <option value="sumprob">sumprob</option>
+                    <option value="maxprob">maxprob</option>
+                    <option value="majority">majority</option>
+                </select>
+            </td>
+            <td>$TOOLTIP_Digits_DigitRetryAggregate</td>
+        </tr>
+
+        <tr class="DigitItem expert" unused_id="ex96">
+            <td class="indent1">
+                <input type="checkbox" id="Digits_DigitRetryMaxPerRound_enabled" value="1"  onclick = 'InvertEnableItem("Digits", "DigitRetryMaxPerRound")' unchecked >
+                <label for=Digits_DigitRetryMaxPerRound_enabled><class id="Digits_DigitRetryMaxPerRound_text" style="color:black;">Digit Retry Max Per Round</class></label>
+            </td>
+            <td>
+                <input required type="number" id="Digits_DigitRetryMaxPerRound_value1" min="0" step="1" value="2"
+                    oninput="(!validity.rangeUnderflow||(value=0)) && (!validity.stepMismatch||(value=parseInt(this.value)));">
+            </td>
+            <td>$TOOLTIP_Digits_DigitRetryMaxPerRound</td>
+        </tr>
+
         <tr class="DigitItem">
             <td class="indent1">
                 <input type="checkbox" id="Digits_ROIImagesLocation_enabled" value="1"  onclick = 'InvertEnableItem("Digits", "ROIImagesLocation")' unchecked >
@@ -2449,6 +2516,11 @@ function UpdateInput() {
     WriteParameter(param, category, "Alignment", "InitialRotate", false);
 
     WriteParameter(param, category, "Digits", "CNNGoodThreshold", true);
+    WriteParameter(param, category, "Digits", "DigitRetryMode", true);
+    WriteParameter(param, category, "Digits", "DigitRetryThreshold", true);
+    WriteParameter(param, category, "Digits", "DigitRetryRadius", true);
+    WriteParameter(param, category, "Digits", "DigitRetryAggregate", true);
+    WriteParameter(param, category, "Digits", "DigitRetryMaxPerRound", true);
     WriteParameter(param, category, "Digits", "ROIImagesLocation", true);		
     WriteParameter(param, category, "Digits", "ROIImagesRetention", true);		
     
@@ -2617,6 +2689,11 @@ function ReadParameterAll() {
 
     ReadParameter(param, "Digits", "Model", false);
     ReadParameter(param, "Digits", "CNNGoodThreshold", true);
+    ReadParameter(param, "Digits", "DigitRetryMode", true);
+    ReadParameter(param, "Digits", "DigitRetryThreshold", true);
+    ReadParameter(param, "Digits", "DigitRetryRadius", true);
+    ReadParameter(param, "Digits", "DigitRetryAggregate", true);
+    ReadParameter(param, "Digits", "DigitRetryMaxPerRound", true);
     ReadParameter(param, "Digits", "ROIImagesLocation", true);
     ReadParameter(param, "Digits", "ROIImagesRetention", true);
 

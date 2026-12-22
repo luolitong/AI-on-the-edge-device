@@ -147,6 +147,10 @@ void task_UnityTesting(void *pvParameter)
         RUN_TEST(test_doFlowPP_AutoResync);
         printf("---------------------------------------------------------------------------\n");
         RUN_TEST(test_doFlowPP_AutoResyncDown);
+        printf("---------------------------------------------------------------------------\n");
+        RUN_TEST(test_DigitRetryTrigger);
+        printf("---------------------------------------------------------------------------\n");
+        RUN_TEST(test_DigitVoteAggregate);
     UNITY_END();
 
     while(1);
@@ -175,6 +179,8 @@ extern "C" void app_main()
     RUN_TEST(test_doFlowPP4);
     RUN_TEST(test_doFlowPP_AutoResync);
     RUN_TEST(test_doFlowPP_AutoResyncDown);
+    RUN_TEST(test_DigitRetryTrigger);
+    RUN_TEST(test_DigitVoteAggregate);
 
     // getReadoutRawString test
     RUN_TEST(test_getReadoutRawString);

@@ -13,6 +13,8 @@ struct roi {
     int posx, posy, deltax, deltay;
     float result_float;
     int result_klasse;
+    float result_conf = 0.0f;       // Digit: top-1 softmax probability of the center inference (diagnostic only)
+    bool result_retried = false;    // Digit: true if the neighbour retry ran for this ROI (diagnostic only)
     bool isReject, CCW;
     string name;
     CImageBasis *image, *image_org;

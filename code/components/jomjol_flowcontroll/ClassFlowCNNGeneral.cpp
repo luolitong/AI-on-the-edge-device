@@ -8,6 +8,11 @@
 #include "CTfLiteClass.h"
 #include "ClassLogFile.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "CAlignAndCutImage.h"
+
+#include <cstdio>
+#include <vector>
 
 #include "../../include/defines.h"
 #include "Helper.h"
@@ -35,6 +40,17 @@ ClassFlowCNNGeneral::ClassFlowCNNGeneral(ClassFlowAlignment *_flowalign, t_CNNTy
     CNNType = _cnntype;
     flowpostalignment = _flowalign;
     imagesRetention = 5;
+
+    // Digit low-confidence retry: default off, so existing behaviour is unchanged
+    digitRetryMode = DigitRetryOff;
+    digitRetryThreshold = 0.8f;
+    digitRetryRadius = 1;
+    digitRetryAggregate = DigitRetryAggSumProb;
+    digitRetryMaxPerRound = 2;
+    digitRetryCrop = NULL;
+    digitRetrySmall = NULL;
+    digitRetryCropW = 0;
+    digitRetryCropH = 0;
 }
 
 string ClassFlowCNNGeneral::getReadout(int _analog = 0, bool _extendedResolution, int prev, float _before_narrow_Analog, float AnalogToDigitTransitionStart, bool ContinuousLastDigit) {
@@ -383,6 +399,64 @@ bool ClassFlowCNNGeneral::ReadParameter(FILE* pfile, string& aktparamgraph) {
                 CNNGoodThreshold = std::stof(splitted[1]);
             }
         }
+
+        if ((toUpper(splitted[0]) == "DIGITRETRYMODE") && (splitted.size() > 1)) {
+            string _mode = toUpper(splitted[1]);
+            if (_mode == "OFF") {
+                digitRetryMode = DigitRetryOff;
+            }
+            else if (_mode == "FAILFAST") {
+                digitRetryMode = DigitRetryFailfast;
+            }
+            else if (_mode == "ALWAYS") {
+                digitRetryMode = DigitRetryAlways;
+            }
+            else {
+                LogFile.WriteToFile(ESP_LOG_WARN, TAG, "DigitRetryMode: unknown value '" + splitted[1] + "' -> keeping default (off)");
+            }
+        }
+
+        if ((toUpper(splitted[0]) == "DIGITRETRYTHRESHOLD") && (splitted.size() > 1)) {
+            if (isStringNumeric(splitted[1])) {
+                float _threshold = std::stof(splitted[1]);
+                if (_threshold < 0.0f) _threshold = 0.0f;
+                if (_threshold > 1.0f) _threshold = 1.0f;
+                digitRetryThreshold = _threshold;
+            }
+        }
+
+        if ((toUpper(splitted[0]) == "DIGITRETRYRADIUS") && (splitted.size() > 1)) {
+            if (isStringNumeric(splitted[1])) {
+                int _radius = std::stoi(splitted[1]);
+                if (_radius < 0) _radius = 0;
+                if (_radius > DIGIT_RETRY_MAX_RADIUS) _radius = DIGIT_RETRY_MAX_RADIUS;
+                digitRetryRadius = _radius;
+            }
+        }
+
+        if ((toUpper(splitted[0]) == "DIGITRETRYAGGREGATE") && (splitted.size() > 1)) {
+            string _aggregate = toUpper(splitted[1]);
+            if (_aggregate == "SUMPROB") {
+                digitRetryAggregate = DigitRetryAggSumProb;
+            }
+            else if (_aggregate == "MAXPROB") {
+                digitRetryAggregate = DigitRetryAggMaxProb;
+            }
+            else if (_aggregate == "MAJORITY") {
+                digitRetryAggregate = DigitRetryAggMajority;
+            }
+            else {
+                LogFile.WriteToFile(ESP_LOG_WARN, TAG, "DigitRetryAggregate: unknown value '" + splitted[1] + "' -> keeping default (sumprob)");
+            }
+        }
+
+        if ((toUpper(splitted[0]) == "DIGITRETRYMAXPERROUND") && (splitted.size() > 1)) {
+            if (isStringNumeric(splitted[1])) {
+                int _max = std::stoi(splitted[1]);
+                if (_max < 0) _max = 0;
+                digitRetryMaxPerRound = _max;
+            }
+        }
         
         if (splitted.size() >= 5) {
             general* _analog = GetGENERAL(splitted[0], true);
@@ -664,6 +738,192 @@ bool ClassFlowCNNGeneral::getNetworkParameter() {
     return true;
 }
 
+bool ClassFlowCNNGeneral::ensureDigitRetryScratch(int w, int h) {
+    if ((digitRetryCrop == NULL) || (digitRetryCropW != w) || (digitRetryCropH != h)) {
+        if (digitRetryCrop != NULL) {
+            delete digitRetryCrop;
+            digitRetryCrop = NULL;
+        }
+        digitRetryCropW = 0;
+        digitRetryCropH = 0;
+
+        digitRetryCrop = new CImageBasis("DigitRetryCrop", w, h, 3);
+        if (!digitRetryCrop->ImageOkay()) {
+            delete digitRetryCrop;
+            digitRetryCrop = NULL;
+            return false;
+        }
+        digitRetryCropW = w;
+        digitRetryCropH = h;
+    }
+
+    if (digitRetrySmall == NULL) {
+        digitRetrySmall = new CImageBasis("DigitRetrySmall", modelxsize, modelysize, modelchannel);
+        if (!digitRetrySmall->ImageOkay()) {
+            delete digitRetrySmall;
+            digitRetrySmall = NULL;
+            return false;
+        }
+    }
+
+    return true;
+}
+
+
+/**
+ * Classify one Digit ROI. Main path = center crop (1 inference).
+ * If configured and the top-1 probability is below the threshold (or mode == always),
+ * the same ROI is additionally classified on the (2*radius+1)^2-1 neighbour offsets
+ * and all votes are aggregated. The center crop buffers (image_org / image) are never
+ * touched, only dedicated scratch buffers are used.
+ * This function never fails: any problem falls back to the center result.
+ */
+int ClassFlowCNNGeneral::classifyDigitWithRetry(CTfLiteClass *tflite, int _analog, int _roiIndex, int &retriesUsed, const string &time) {
+    roi *r = GENERAL[_analog]->ROI[_roiIndex];
+    r->result_retried = false;
+
+    float centerProb = 0.0f;
+    int centerCls = tflite->GetClassFromImageBasis(r->image, &centerProb);
+    r->result_conf = centerProb;
+
+    if (!shouldRetryDigit(digitRetryMode, centerProb, digitRetryThreshold)) {
+        return centerCls;
+    }
+
+    if ((digitRetryMaxPerRound > 0) && (retriesUsed >= digitRetryMaxPerRound)) {
+        ESP_LOGW(TAG, "DigitRetry %s/%s t=%s: skipped (max per round %d reached), center %d(%.2f)",
+                 GENERAL[_analog]->name.c_str(), r->name.c_str(), time.c_str(), digitRetryMaxPerRound, centerCls, centerProb);
+        return centerCls;
+    }
+
+    int radius = digitRetryRadius;
+    if (radius < 1) {
+        return centerCls;
+    }
+    if (radius > DIGIT_RETRY_MAX_RADIUS) {
+        radius = DIGIT_RETRY_MAX_RADIUS;
+    }
+
+    if ((centerCls < 0) || (centerCls >= DIGIT_RETRY_CLASSES) || (flowpostalignment == NULL)) {
+        return centerCls;
+    }
+
+    CAlignAndCutImage *caic = flowpostalignment->GetAlignAndCutImage();
+    if (caic == NULL) {
+        return centerCls;
+    }
+
+    // Capture the center vote from the output tensor of the center inference (still valid here).
+    DigitRetryVote centerVote;
+    centerVote.cls = centerCls;
+    centerVote.prob = centerProb;
+    for (int k = 0; k < DIGIT_RETRY_CLASSES; ++k) {
+        float p = tflite->GetOutputValue(k);
+        if (p < 0.0f) p = 0.0f;
+        if (p > 1.0f) p = 1.0f;
+        centerVote.probs[k] = p;
+    }
+
+    if (!ensureDigitRetryScratch(r->deltax, r->deltay)) {
+        ESP_LOGW(TAG, "DigitRetry %s/%s t=%s: scratch allocation failed, keep center %d(%.2f)",
+                 GENERAL[_analog]->name.c_str(), r->name.c_str(), time.c_str(), centerCls, centerProb);
+        return centerCls;
+    }
+
+    std::vector<DigitRetryVote> votes;
+    votes.reserve(digitRetryOffsetCount(radius) + 1);
+    votes.push_back(centerVote);
+
+    int64_t t_start = esp_timer_get_time();
+    int attempted = 0;
+    int invalid = 0;
+
+    for (int oy = -radius; oy <= radius; ++oy) {
+        for (int ox = -radius; ox <= radius; ++ox) {
+            if ((ox == 0) && (oy == 0)) {
+                continue;
+            }
+
+            int x1 = r->posx + ox;
+            int y1 = r->posy + oy;
+
+            // CutAndSave clips x2/y2 to width-1/height-1 and then silently returns without
+            // writing if the clipped size does not match the target buffer. Only cut when
+            // the full ROI stays inside the aligned image, otherwise the scratch buffer
+            // would still hold the previous (stale) crop.
+            if ((x1 < 0) || (y1 < 0) ||
+                (x1 + r->deltax > caic->width - 1) || (y1 + r->deltay > caic->height - 1)) {
+                continue;
+            }
+
+            caic->CutAndSave(x1, y1, r->deltax, r->deltay, digitRetryCrop);
+            digitRetryCrop->Resize(modelxsize, modelysize, digitRetrySmall);
+
+            float p = 0.0f;
+            int cls = tflite->GetClassFromImageBasis(digitRetrySmall, &p);
+            attempted++;
+
+            if ((cls < 0) || (cls >= DIGIT_RETRY_CLASSES)) {
+                invalid++;
+                continue;
+            }
+
+            DigitRetryVote v;
+            v.cls = cls;
+            v.prob = p;
+            for (int k = 0; k < DIGIT_RETRY_CLASSES; ++k) {
+                float pk = tflite->GetOutputValue(k);
+                if (pk < 0.0f) pk = 0.0f;
+                if (pk > 1.0f) pk = 1.0f;
+                v.probs[k] = pk;
+            }
+            votes.push_back(v);
+        }
+    }
+
+    int elapsed_ms = (int) ((esp_timer_get_time() - t_start) / 1000);
+
+    int finalCls = centerCls;
+    if (votes.size() > 1) {
+        finalCls = aggregateDigitVotes(votes, digitRetryAggregate);
+        if ((finalCls < 0) || (finalCls >= DIGIT_RETRY_CLASSES)) {
+            finalCls = centerCls;
+        }
+    }
+
+    if (attempted > 0) {
+        r->result_retried = true;
+        retriesUsed++;
+    }
+
+    // Candidate summary: "cls:prob" of the offset votes, truncated if necessary.
+    char offsetSummary[128];
+    int pos = 0;
+    offsetSummary[0] = '\0';
+    for (size_t i = 1; (i < votes.size()) && (pos < (int) sizeof(offsetSummary) - 12); ++i) {
+        int written = snprintf(offsetSummary + pos, sizeof(offsetSummary) - pos, "%s%d:%.2f",
+                               (i == 1) ? "" : ",", votes[i].cls, votes[i].prob);
+        if (written < 0) {
+            break;
+        }
+        pos += written;
+        if (pos >= (int) sizeof(offsetSummary)) {
+            pos = (int) sizeof(offsetSummary) - 1;
+            break;
+        }
+    }
+    if ((votes.size() > 1) && (pos < (int) sizeof(offsetSummary) - 4) && ((int) votes.size() - 1 > 9)) {
+        snprintf(offsetSummary + pos, sizeof(offsetSummary) - pos, ",...");
+    }
+
+    ESP_LOGW(TAG, "DigitRetry %s/%s t=%s: center %d(%.2f) offsets=%d(invalid=%d) agg=%d final=%d elapsed=%dms votes=[%s]",
+             GENERAL[_analog]->name.c_str(), r->name.c_str(), time.c_str(),
+             centerCls, centerProb, attempted, invalid, digitRetryAggregate, finalCls, elapsed_ms, offsetSummary);
+
+    return finalCls;
+}
+
+
 bool ClassFlowCNNGeneral::doNeuralNetwork(string time) {
     if (disabled) {
         return true;
@@ -689,6 +949,8 @@ bool ClassFlowCNNGeneral::doNeuralNetwork(string time) {
         delete tflite;
         return false;
     }
+
+    int digitRetriesUsed = 0;   // number of ROIs that used the neighbour retry in this round
 
     // For each NUMBER
     for (int n = 0; n < GENERAL.size(); ++n) {
@@ -728,9 +990,13 @@ bool ClassFlowCNNGeneral::doNeuralNetwork(string time) {
                 case Digit:
                     LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "CNN Type: Digit");
                     {
-                        GENERAL[n]->ROI[roi]->result_klasse = 0;
-                        GENERAL[n]->ROI[roi]->result_klasse = tflite->GetClassFromImageBasis(GENERAL[n]->ROI[roi]->image);
+                        // Center inference + optional low-confidence neighbour retry (default: off)
+                        GENERAL[n]->ROI[roi]->result_klasse = classifyDigitWithRetry(tflite, n, roi, digitRetriesUsed, time);
                         ESP_LOGD(TAG, "General result (Digit)%i: %d", roi, GENERAL[n]->ROI[roi]->result_klasse);
+                        LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Digit ROI " + GENERAL[n]->ROI[roi]->name +
+                            ": class=" + std::to_string(GENERAL[n]->ROI[roi]->result_klasse) +
+                            " conf=" + std::to_string(GENERAL[n]->ROI[roi]->result_conf) +
+                            " retried=" + std::to_string(GENERAL[n]->ROI[roi]->result_retried));
 
                         if (isLogImage) {
                             string _imagename = GENERAL[n]->name +  "_" + GENERAL[n]->ROI[roi]->name;

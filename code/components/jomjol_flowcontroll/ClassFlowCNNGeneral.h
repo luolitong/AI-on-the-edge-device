@@ -5,6 +5,9 @@
 
 #include"ClassFlowDefineTypes.h"
 #include "ClassFlowAlignment.h"
+#include "DigitRetry.h"
+
+class CTfLiteClass;
 
 
 enum t_CNNType {
@@ -33,6 +36,19 @@ protected:
     ClassFlowAlignment* flowpostalignment;
 
     bool SaveAllFiles;   
+
+    // Digit low-confidence retry (only used for CNNType == Digit)
+    int digitRetryMode;             // t_DigitRetryMode, default off
+    float digitRetryThreshold;      // top-1 probability below which a digit ROI is retried
+    int digitRetryRadius;           // 1 = 3x3 (8 extra offsets), 2 = 5x5 (24 extra offsets)
+    int digitRetryAggregate;        // t_DigitRetryAggregate, default sumprob
+    int digitRetryMaxPerRound;      // max retried ROIs per round, 0 = unlimited
+    CImageBasis *digitRetryCrop;    // scratch buffer for neighbour crops (reused per ROI size)
+    CImageBasis *digitRetrySmall;   // scratch buffer for the model input (reused)
+    int digitRetryCropW, digitRetryCropH;
+
+    bool ensureDigitRetryScratch(int w, int h);
+    int classifyDigitWithRetry(CTfLiteClass *tflite, int _analog, int _roiIndex, int &retriesUsed, const string &time);
 
     int PointerEvalAnalogNew(float zahl, int numeral_preceder);
     int PointerEvalAnalogToDigitNew(float zahl, float numeral_preceder,  int eval_predecessors, float AnalogToDigitTransitionStart, bool ContinuousLastDigit = false);

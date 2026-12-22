@@ -42,12 +42,35 @@ float CTfLiteClass::GetOutputValue(int nr)
 
 int CTfLiteClass::GetClassFromImageBasis(CImageBasis *rs)
 {
+    return GetClassFromImageBasis(rs, nullptr);
+}
+
+
+int CTfLiteClass::GetClassFromImageBasis(CImageBasis *rs, float *confidence)
+{
+    if (confidence != nullptr)
+        *confidence = 0.0f;
+
     if (!LoadInputImageBasis(rs))
       return -1000;
 
     Invoke();
 
-    return GetOutClassification();
+    int cls = GetOutClassification();
+
+    if (confidence != nullptr) {
+        if (cls >= 0) {
+            float p = GetOutputValue(cls);
+            if (p < 0.0f) p = 0.0f;
+            if (p > 1.0f) p = 1.0f;
+            *confidence = p;
+        }
+        else {
+            *confidence = 0.0f;
+        }
+    }
+
+    return cls;
 }
 
 

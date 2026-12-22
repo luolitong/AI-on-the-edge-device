@@ -151,6 +151,11 @@ function ParseConfig() {
     param[catname] = new Object();
     ParamAddValue(param, catname, "Model");
     ParamAddValue(param, catname, "CNNGoodThreshold", 1);
+    ParamAddValue(param, catname, "DigitRetryMode", 1, true, "off");
+    ParamAddValue(param, catname, "DigitRetryThreshold", 1, true, "0.8");
+    ParamAddValue(param, catname, "DigitRetryRadius", 1, true, "1");
+    ParamAddValue(param, catname, "DigitRetryAggregate", 1, true, "sumprob");
+    ParamAddValue(param, catname, "DigitRetryMaxPerRound", 1, true, "2");
     ParamAddValue(param, catname, "ROIImagesLocation");
     ParamAddValue(param, catname, "ROIImagesRetention");
 
