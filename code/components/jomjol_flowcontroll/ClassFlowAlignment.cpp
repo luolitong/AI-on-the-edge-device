@@ -232,7 +232,10 @@ bool ClassFlowAlignment::doFlow(string time)
     // no align algo if set to 3 = off //add disable aligment algo |01.2023
     if (References[0].alignment_algo != 3) {
         if (!AlignAndCutImage->Align(&References[0], &References[1])) {
-            SaveReferenceAlignmentValues();
+            // A rejected match already fell back to the last accepted alignment: never persist it
+            if (!AlignAndCutImage->AlignRejected()) {
+                SaveReferenceAlignmentValues();
+            }
         }
     } // no align
 

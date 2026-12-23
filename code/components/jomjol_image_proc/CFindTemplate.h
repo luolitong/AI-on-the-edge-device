@@ -22,6 +22,7 @@ struct RefInfo {
     int fastalg_max = -1;
     float fastalg_SAD = -1;
     float fastalg_SAD_criteria = -1;
+    float found_ncc = -2.0f;            // normalized cross correlation at (found_x, found_y), -2 = not computed
     int alignment_algo = 0;             // 0 = "Default" (nur R-Kanal), 1 = "HighAccuracy" (RGB-Kanal), 2 = "Fast" (1.x RGB, dann isSimilar)
 };
 
@@ -37,6 +38,7 @@ class CFindTemplate : public CImageBasis
         bool FindTemplate(RefInfo *_ref);
 
         bool CalculateSimularities(uint8_t* _rgb_tmpl, int _startx, int _starty, int &min, float &avg, int &max, float &SAD, float _SADold, float _SADcrit);
+        float CalculateNCC(uint8_t* _rgb_tmpl, int _startx, int _starty, int _anzchannels);
 };
 
 #endif //CFINDTEMPLATE_H

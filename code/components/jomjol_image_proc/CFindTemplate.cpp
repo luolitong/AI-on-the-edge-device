@@ -9,6 +9,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <cstdint>
+#include <math.h>
 
 static const char* TAG = "C FIND TEMPL";
 
@@ -90,6 +91,12 @@ bool CFindTemplate::FindTemplate(RefInfo *_ref)
         _ref->found_x = _ref->fastalg_x;
         _ref->found_y = _ref->fastalg_y;
 
+        // Illumination-independent match quality at the cached position (used by the alignment guard)
+        int anzch_fast = channels;
+        if (_ref->alignment_algo == 0)  // 0 = "Default" (nur R-Kanal)
+            anzch_fast = 1;
+        _ref->found_ncc = CalculateNCC(rgb_template, _ref->found_x, _ref->found_y, anzch_fast);
+
         stbi_image_free(rgb_template);
         
         return true;
@@ -159,6 +166,9 @@ bool CFindTemplate::FindTemplate(RefInfo *_ref)
     if (_ref->alignment_algo == 2)
         CalculateSimularities(rgb_template, _ref->found_x, _ref->found_y, min, avg, max, SAD, _ref->fastalg_SAD, _ref->fastalg_SAD_criteria);
 
+    // Match quality of the best SAD position (NCC is insensitive to global brightness/white balance
+    // changes, which is exactly the case where the SAD surface gets flat and a wrong minimum can win)
+    _ref->found_ncc = CalculateNCC(rgb_template, _ref->found_x, _ref->found_y, _anzchannels);
 
 //    ESP_LOGD(TAG, "FindTemplate 07");
 
@@ -235,6 +245,75 @@ bool CFindTemplate::CalculateSimularities(uint8_t* _rgb_tmpl, int _startx, int _
         return true;
 
     return false;
+}
+
+
+// Normalized cross correlation (mean subtracted, all pixels of the used channels) between the template
+// and the image patch at (_startx, _starty). Range [-1..1], 1 = identical structure. Unlike SAD it is
+// invariant to global brightness / white balance shifts, so it is used by the alignment guard to detect
+// a wrong global minimum when the SAD surface gets flat (e.g. morning light change).
+// Caller must ensure the image is accessible (RGBImageLock held in the full search path).
+float CFindTemplate::CalculateNCC(uint8_t* _rgb_tmpl, int _startx, int _starty, int _anzchannels)
+{
+    if ((_startx < 0) || (_starty < 0) || ((_startx + tpl_width) > width) || ((_starty + tpl_height) > height))
+        return -2.0f;
+    if (_anzchannels < 1)
+        return -2.0f;
+    if (_anzchannels > channels)
+        _anzchannels = channels;
+
+    const int tpl_row_len = tpl_width * channels;
+
+    float sumT = 0.0f;
+    float sumI = 0.0f;
+    long n = 0;
+
+    for (int ty = 0; ty < tpl_height; ty++)
+    {
+        const stbi_uc* p_org = rgb_image + (channels * ((_starty + ty) * width + _startx));
+        const stbi_uc* p_tpl = _rgb_tmpl + (ty * tpl_row_len);
+        for (int tx = 0; tx < tpl_width; tx++)
+        {
+            for (int ch = 0; ch < _anzchannels; ++ch)
+            {
+                sumT += p_tpl[tx * channels + ch];
+                sumI += p_org[tx * channels + ch];
+            }
+            n += _anzchannels;
+        }
+    }
+
+    if (n <= 0)
+        return -2.0f;
+
+    const float meanT = sumT / (float)n;
+    const float meanI = sumI / (float)n;
+    float cov = 0.0f;
+    float varT = 0.0f;
+    float varI = 0.0f;
+
+    for (int ty = 0; ty < tpl_height; ty++)
+    {
+        const stbi_uc* p_org = rgb_image + (channels * ((_starty + ty) * width + _startx));
+        const stbi_uc* p_tpl = _rgb_tmpl + (ty * tpl_row_len);
+        for (int tx = 0; tx < tpl_width; tx++)
+        {
+            for (int ch = 0; ch < _anzchannels; ++ch)
+            {
+                const float dt = (float)p_tpl[tx * channels + ch] - meanT;
+                const float di = (float)p_org[tx * channels + ch] - meanI;
+                cov += dt * di;
+                varT += dt * dt;
+                varI += di * di;
+            }
+        }
+    }
+
+    const float denom = sqrtf(varT * varI);
+    if (denom < 1e-3f)
+        return 0.0f;    // template or patch is flat -> no usable structure
+
+    return cov / denom;
 }
 
 
