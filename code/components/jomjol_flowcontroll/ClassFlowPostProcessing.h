@@ -33,6 +33,7 @@ protected:
     string ShiftDecimal(string in, int _decShift);
 
     string ErsetzteN(string, double _prevalue);
+    bool isNBackfillRollover(const string &raw, const string &filled, double _prevalue);
     double checkDigitConsistency(double input, int _decilamshift, bool _isanalog, double _preValue);
 
     void InitNUMBERS();

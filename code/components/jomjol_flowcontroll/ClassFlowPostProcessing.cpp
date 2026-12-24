@@ -1071,6 +1071,23 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
         if (findDelimiterPos(NUMBERS[j]->ReturnValue, "N") != std::string::npos) {
             if (PreValueUse && NUMBERS[j]->PreValueOkay) {
                 NUMBERS[j]->ReturnValue = ErsetzteN(NUMBERS[j]->ReturnValue, NUMBERS[j]->PreValue); 
+                // Rollover guard: a wheel moving 9 -> 0 reads 'N' while the next more significant
+                // digit already shows the carry. Filling that 'N' from PreValue copies the old 9
+                // and invents nearly a full step (e.g. PreValue 4094.999, raw 4095.N0N -> 4095.909).
+                // Reject such a round; the next round with only the trailing digit unknown is accepted.
+                if (isNBackfillRollover(NUMBERS[j]->ReturnRawValue, NUMBERS[j]->ReturnValue, NUMBERS[j]->PreValue)) {
+                    string _filled = NUMBERS[j]->ReturnValue;
+                    NUMBERS[j]->ErrorMessageText = NUMBERS[j]->ErrorMessageText + "Rollover N - Raw: " + NUMBERS[j]->ReturnRawValue + " - Backfill: " + _filled + " - Pre: " + RundeOutput(NUMBERS[j]->PreValue, NUMBERS[j]->Nachkomma) + " ";
+                    NUMBERS[j]->Value = NUMBERS[j]->PreValue;
+                    NUMBERS[j]->ReturnValue = "";
+                    NUMBERS[j]->autoResyncStreak = 0;
+                    NUMBERS[j]->autoResyncDownStreak = 0;
+                    NUMBERS[j]->timeStampLastValue = imagetime;
+                    LogFile.WriteToFile(ESP_LOG_WARN, TAG, "N-backfill rollover rejected: " + NUMBERS[j]->name + ": raw " + NUMBERS[j]->ReturnRawValue
+                        + " would backfill to " + _filled + " > PreValue " + RundeOutput(NUMBERS[j]->PreValue, NUMBERS[j]->Nachkomma));
+                    WriteDataLog(j);
+                    continue;
+                }
             }
             else {
                 string _zw = NUMBERS[j]->name + ": Raw: " + NUMBERS[j]->ReturnRawValue + ", Value: " + NUMBERS[j]->ReturnValue + ", Status: " + NUMBERS[j]->ErrorMessageText;
@@ -1457,6 +1474,28 @@ string ClassFlowPostProcessing::ErsetzteN(string input, double _prevalue) {
     }
 
     return input;
+}
+
+bool ClassFlowPostProcessing::isNBackfillRollover(const string &raw, const string &filled, double _prevalue) {
+    // raw: reading before N replacement, filled: reading after ErsetzteN (same length).
+    // Only the very last digit may routinely be 'N' (its position rolls continuously).
+    // Any earlier 'N' that borrowed a '9' from PreValue while the backfilled reading is
+    // higher than PreValue means the higher digits already carried (9 -> 0 rollover);
+    // adopting it would raise PreValue by almost a full digit step.
+    if (raw.size() < 2 || raw.size() != filled.size()) {
+        return false;
+    }
+    double _filledValue = std::stod(filled);
+    if (_filledValue <= _prevalue + 1e-9) {
+        return false;
+    }
+    size_t _last = raw.size() - 1;
+    for (size_t i = 0; i < _last; ++i) {
+        if (raw[i] == 'N' && filled[i] == '9') {
+            return true;
+        }
+    }
+    return false;
 }
 
 double ClassFlowPostProcessing::checkDigitConsistency(double input, int _decilamshift, bool _isanalog, double _preValue) {

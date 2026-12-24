@@ -815,3 +815,57 @@ void test_doFlowPP_AutoResyncDown() {
         TEST_ASSERT_EQUAL_STRING("4078.454", post->GetPreValue("").c_str());
         delete post;
 }
+
+void test_doFlowPP_NBackfillRollover() {
+        auto setDigits = [](UnderTestPost* p, std::vector<int> d) {
+            general* gen_digit = p->flowDigit->GetGENERAL("default", true);
+            for (size_t i = 0; i < d.size(); i++) {
+                gen_digit->ROI[i]->result_klasse = d[i];
+                gen_digit->ROI[i]->result_float = (float) d[i];
+            }
+        };
+        auto setup = [](double preValue) {
+            UnderTestPost* p = init_do_flow({}, {4, 0, 9, 5, 0, 0, 0}, Digit, false, false, -3);
+            setAllowNegatives(p, false);
+            setPreValue(p, preValue);
+            p->PreValueUse = true;
+            NumberPost* number = (*p->GetNumbers())[0];
+            number->PreValueOkay = true;
+            number->useMaxRateValue = true;
+            number->MaxRateValue = 1.0;   // guard has to hold even with the old wide limit
+            number->MaxRateType = AbsoluteChange;
+            return p;
+        };
+
+        // 2026-12-24 16:03:46: PreValue 4094.999, raw 4095.N0N would backfill to 4095.909 (+0.910)
+        UnderTestPost* post = setup(4094.999);
+        setDigits(post, {4, 0, 9, 5, 10, 0, 10});
+        std::string result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("", result.c_str());
+        TEST_ASSERT_NOT_NULL(strstr(post->getReadoutError().c_str(), "Rollover N"));
+        TEST_ASSERT_EQUAL_STRING("4094.999", post->GetPreValue("").c_str());
+
+        // next round: raw 4095.00N -> only the last digit is unknown -> 4095.009 accepted
+        setDigits(post, {4, 0, 9, 5, 0, 0, 10});
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("no error", post->getReadoutError().c_str());
+        TEST_ASSERT_EQUAL_STRING("4095.009", result.c_str());
+        TEST_ASSERT_EQUAL_STRING("4095.009", post->GetPreValue("").c_str());
+        delete post;
+
+        // N in a higher digit borrowing a non-9 digit (2026-12-23 06:03 raw 408N.12N -> 4085.129) stays allowed
+        post = setup(4085.120);
+        setDigits(post, {4, 0, 8, 10, 1, 2, 10});
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("no error", post->getReadoutError().c_str());
+        TEST_ASSERT_EQUAL_STRING("4085.129", result.c_str());
+        delete post;
+
+        // N borrowing a 9 without increasing the reading (2026-12-24 15:53 raw 409N.NNN -> 4094.999) stays allowed
+        post = setup(4094.999);
+        setDigits(post, {4, 0, 9, 10, 10, 10, 10});
+        result = process_doFlow(post);
+        TEST_ASSERT_EQUAL_STRING("no error", post->getReadoutError().c_str());
+        TEST_ASSERT_EQUAL_STRING("4094.999", result.c_str());
+        delete post;
+}
