@@ -38,6 +38,7 @@ protected:
     bool SaveAllFiles;   
 
     // Digit low-confidence retry (only used for CNNType == Digit)
+    bool digitContrast = false;     // normalize the Digit model input only
     int digitRetryMode;             // t_DigitRetryMode, default off
     float digitRetryThreshold;      // top-1 probability below which a digit ROI is retried
     int digitRetryRadius;           // 1 = 3x3 (8 extra offsets), 2 = 5x5 (24 extra offsets)
@@ -48,7 +49,8 @@ protected:
     int digitRetryCropW, digitRetryCropH;
 
     bool ensureDigitRetryScratch(int w, int h);
-    int classifyDigitWithRetry(CTfLiteClass *tflite, int _analog, int _roiIndex, int &retriesUsed, const string &time);
+    int classifyDigitWithRetry(CTfLiteClass *tflite, int _analog, int _roiIndex, int &retriesUsed, const string &time,
+                               const DigitRetryVote *preclassifiedCenter = NULL);
 
     int PointerEvalAnalogNew(float zahl, int numeral_preceder);
     int PointerEvalAnalogToDigitNew(float zahl, float numeral_preceder,  int eval_predecessors, float AnalogToDigitTransitionStart, bool ContinuousLastDigit = false);

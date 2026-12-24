@@ -299,6 +299,21 @@ void test_DigitVoteAggregate()
         TEST_ASSERT_EQUAL(10, aggregateDigitVotes(votes, DigitRetryAggMaxProb));
     }
 
+    // --- a numeric center must not be erased by neighbour crops voting N ---
+    {
+        std::vector<DigitRetryVote> votes;
+        votes.push_back(makeDigitRetryVote(4, 0.50f));
+        for (int i = 0; i < 6; ++i) {
+            votes.push_back(makeDigitRetryVote(10, 0.95f));
+        }
+        votes.push_back(makeDigitRetryVote(4, 0.92f));
+        votes.push_back(makeDigitRetryVote(4, 0.98f));
+        int finalCls = aggregateDigitVotes(votes, DigitRetryAggSumProb);
+        TEST_ASSERT_EQUAL(10, finalCls);
+        TEST_ASSERT_EQUAL(4, preserveCenterDigitFromN(4, finalCls, true));
+        TEST_ASSERT_EQUAL(10, preserveCenterDigitFromN(4, finalCls, false));
+    }
+
     // --- maxprob: highest single probability wins, even if it is a confident wrong class ---
     {
         std::vector<DigitRetryVote> votes;

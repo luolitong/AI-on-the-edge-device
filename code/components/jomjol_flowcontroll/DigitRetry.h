@@ -85,6 +85,19 @@ inline bool digitRetryVoteValid(const DigitRetryVote &v)
 }
 
 /**
+ * A low-confidence numeric center result must not be erased by neighbour crops
+ * that mostly classify as the transition class N. The center crop is the
+ * configured ROI and remains the safer result in this specific failure mode.
+ */
+inline int preserveCenterDigitFromN(int centerCls, int aggregatedCls, bool protectIntegerDigit)
+{
+    if (protectIntegerDigit && (centerCls >= 0) && (centerCls < 10) && (aggregatedCls == 10)) {
+        return centerCls;
+    }
+    return aggregatedCls;
+}
+
+/**
  * Aggregate the center vote and the neighbour votes into the final digit class.
  * @param votes votes[0] must be the center inference (may be empty -> -1)
  * @param rule  DigitRetryAggSumProb / DigitRetryAggMaxProb / DigitRetryAggMajority

@@ -1,4 +1,5 @@
 #include "CTfLiteClass.h"
+#include "DigitContrast.h"
 #include "ClassLogFile.h"
 #include "Helper.h"
 #include "psram.h"
@@ -46,7 +47,7 @@ int CTfLiteClass::GetClassFromImageBasis(CImageBasis *rs)
 }
 
 
-int CTfLiteClass::GetClassFromImageBasis(CImageBasis *rs, float *confidence)
+int CTfLiteClass::GetClassFromImageBasis(CImageBasis *rs, float *confidence, bool digitContrast)
 {
     if (confidence != nullptr)
         *confidence = 0.0f;
@@ -54,6 +55,9 @@ int CTfLiteClass::GetClassFromImageBasis(CImageBasis *rs, float *confidence)
     if (!LoadInputImageBasis(rs))
       return -1000;
 
+    if (digitContrast) {
+        normalizeDigitContrast(interpreter->input(0)->data.f, rs->width * rs->height);
+    }
     Invoke();
 
     int cls = GetOutClassification();

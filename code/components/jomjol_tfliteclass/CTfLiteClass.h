@@ -47,7 +47,7 @@ class CTfLiteClass
         int GetOutClassification(int _von = -1, int _bis = -1);
 
         int GetClassFromImageBasis(CImageBasis *rs);
-        int GetClassFromImageBasis(CImageBasis *rs, float *confidence);
+        int GetClassFromImageBasis(CImageBasis *rs, float *confidence, bool digitContrast = false);
         std::string GetStatusFlow();
 
         float GetOutputValue(int nr);

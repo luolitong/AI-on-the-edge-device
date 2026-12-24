@@ -400,6 +400,10 @@ bool ClassFlowCNNGeneral::ReadParameter(FILE* pfile, string& aktparamgraph) {
             }
         }
 
+        if ((toUpper(splitted[0]) == "DIGITCONTRAST") && (splitted.size() > 1)) {
+            digitContrast = alphanumericToBoolean(splitted[1]);
+        }
+
         if ((toUpper(splitted[0]) == "DIGITRETRYMODE") && (splitted.size() > 1)) {
             string _mode = toUpper(splitted[1]);
             if (_mode == "OFF") {
@@ -778,12 +782,20 @@ bool ClassFlowCNNGeneral::ensureDigitRetryScratch(int w, int h) {
  * touched, only dedicated scratch buffers are used.
  * This function never fails: any problem falls back to the center result.
  */
-int ClassFlowCNNGeneral::classifyDigitWithRetry(CTfLiteClass *tflite, int _analog, int _roiIndex, int &retriesUsed, const string &time) {
+int ClassFlowCNNGeneral::classifyDigitWithRetry(CTfLiteClass *tflite, int _analog, int _roiIndex, int &retriesUsed, const string &time,
+                                                const DigitRetryVote *preclassifiedCenter) {
     roi *r = GENERAL[_analog]->ROI[_roiIndex];
     r->result_retried = false;
 
     float centerProb = 0.0f;
-    int centerCls = tflite->GetClassFromImageBasis(r->image, &centerProb);
+    int centerCls = -1;
+    if (preclassifiedCenter != NULL) {
+        centerCls = preclassifiedCenter->cls;
+        centerProb = preclassifiedCenter->prob;
+    }
+    else {
+        centerCls = tflite->GetClassFromImageBasis(r->image, &centerProb, digitContrast);
+    }
     r->result_conf = centerProb;
 
     if (!shouldRetryDigit(digitRetryMode, centerProb, digitRetryThreshold)) {
@@ -819,11 +831,16 @@ int ClassFlowCNNGeneral::classifyDigitWithRetry(CTfLiteClass *tflite, int _analo
     DigitRetryVote centerVote;
     centerVote.cls = centerCls;
     centerVote.prob = centerProb;
-    for (int k = 0; k < DIGIT_RETRY_CLASSES; ++k) {
-        float p = tflite->GetOutputValue(k);
-        if (p < 0.0f) p = 0.0f;
-        if (p > 1.0f) p = 1.0f;
-        centerVote.probs[k] = p;
+    if (preclassifiedCenter != NULL) {
+        centerVote = *preclassifiedCenter;
+    }
+    else {
+        for (int k = 0; k < DIGIT_RETRY_CLASSES; ++k) {
+            float p = tflite->GetOutputValue(k);
+            if (p < 0.0f) p = 0.0f;
+            if (p > 1.0f) p = 1.0f;
+            centerVote.probs[k] = p;
+        }
     }
 
     if (!ensureDigitRetryScratch(r->deltax, r->deltay)) {
@@ -864,7 +881,7 @@ int ClassFlowCNNGeneral::classifyDigitWithRetry(CTfLiteClass *tflite, int _analo
             digitRetryCrop->Resize(modelxsize, modelysize, digitRetrySmall);
 
             float p = 0.0f;
-            int cls = tflite->GetClassFromImageBasis(digitRetrySmall, &p);
+            int cls = tflite->GetClassFromImageBasis(digitRetrySmall, &p, digitContrast);
             attempted++;
 
             if ((cls < 0) || (cls >= DIGIT_RETRY_CLASSES)) {
@@ -890,6 +907,7 @@ int ClassFlowCNNGeneral::classifyDigitWithRetry(CTfLiteClass *tflite, int _analo
     int finalCls = centerCls;
     if (votes.size() > 1) {
         finalCls = aggregateDigitVotes(votes, digitRetryAggregate);
+        finalCls = preserveCenterDigitFromN(centerCls, finalCls, _roiIndex < 4);
         if ((finalCls < 0) || (finalCls >= DIGIT_RETRY_CLASSES)) {
             finalCls = centerCls;
         }
@@ -958,11 +976,49 @@ bool ClassFlowCNNGeneral::doNeuralNetwork(string time) {
 
     int digitRetriesUsed = 0;   // number of ROIs that used the neighbour retry in this round
 
+    // Run the center inference for every digit first. This lets the retry budget
+    // be assigned to the least-confident ROIs instead of whichever ROI happens
+    // to appear first in the config file.
+    vector<vector<DigitRetryVote>> digitCenterVotes;
+    if (CNNType == Digit) {
+        digitCenterVotes.resize(GENERAL.size());
+        for (int n = 0; n < GENERAL.size(); ++n) {
+            digitCenterVotes[n].resize(GENERAL[n]->ROI.size());
+            for (int roi = 0; roi < GENERAL[n]->ROI.size(); ++roi) {
+                DigitRetryVote &v = digitCenterVotes[n][roi];
+                float centerProb = 0.0f;
+                v.cls = tflite->GetClassFromImageBasis(GENERAL[n]->ROI[roi]->image, &centerProb, digitContrast);
+                v.prob = centerProb;
+                for (int k = 0; k < DIGIT_RETRY_CLASSES; ++k) {
+                    float p = tflite->GetOutputValue(k);
+                    if (p < 0.0f) p = 0.0f;
+                    if (p > 1.0f) p = 1.0f;
+                    v.probs[k] = p;
+                }
+            }
+        }
+    }
+
     // For each NUMBER
     for (int n = 0; n < GENERAL.size(); ++n) {
         LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Processing Number '" + GENERAL[n]->name + "'");
+        vector<int> retryOrder(GENERAL[n]->ROI.size());
+        for (int i = 0; i < retryOrder.size(); ++i) retryOrder[i] = i;
+        if (CNNType == Digit) {
+            // Stable insertion sort keeps equal-confidence ROIs in config order.
+            for (int i = 1; i < retryOrder.size(); ++i) {
+                int key = retryOrder[i];
+                int j = i - 1;
+                while ((j >= 0) && (digitCenterVotes[n][retryOrder[j]].prob > digitCenterVotes[n][key].prob)) {
+                    retryOrder[j + 1] = retryOrder[j];
+                    --j;
+                }
+                retryOrder[j + 1] = key;
+            }
+        }
         // For each ROI
-        for (int roi = 0; roi < GENERAL[n]->ROI.size(); ++roi) {
+        for (int roiPos = 0; roiPos < GENERAL[n]->ROI.size(); ++roiPos) {
+            int roi = (CNNType == Digit) ? retryOrder[roiPos] : roiPos;
             LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "ROI #" + std::to_string(roi) + " - TfLite");
             //ESP_LOGD(TAG, "General %d - TfLite", i);
 
@@ -997,7 +1053,9 @@ bool ClassFlowCNNGeneral::doNeuralNetwork(string time) {
                     LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "CNN Type: Digit");
                     {
                         // Center inference + optional low-confidence neighbour retry (default: off)
-                        GENERAL[n]->ROI[roi]->result_klasse = classifyDigitWithRetry(tflite, n, roi, digitRetriesUsed, time);
+                        GENERAL[n]->ROI[roi]->result_klasse = classifyDigitWithRetry(
+                            tflite, n, roi, digitRetriesUsed, time,
+                            &digitCenterVotes[n][roi]);
                         ESP_LOGD(TAG, "General result (Digit)%i: %d", roi, GENERAL[n]->ROI[roi]->result_klasse);
                         LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Digit ROI " + GENERAL[n]->ROI[roi]->name +
                             ": class=" + std::to_string(GENERAL[n]->ROI[roi]->result_klasse) +
